@@ -1,0 +1,69 @@
+name: Chicken brothers Gemini
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/chicken-brothers-20261130.yml'
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate dialogue groups with Gemini direct REST
+        run: |
+          python -u - <<'PY'
+          from pathlib import Path
+          import os,json,urllib.request,urllib.error,base64,wave,time,concurrent.futures,io
+          GROUPS=json.loads("[[\"n\",\"어느 추운 겨울날, 치킨집 앞을 서성이는 어린 형제가 있었습니다. 어릴 적 부모님을 여의고 몸이 편찮으신 할머니와 살아가는 형제였습니다.\",\"Calm\"],[\"c\",\"형, 나 치킨 먹고 싶어.\",\"Young child\"],[\"n\",\"고등학생인 형의 주머니에는 단돈 오천 원이 전부였습니다. 몇몇 치킨집을 찾아갔지만 그 돈으로 치킨을 사 먹기는 어려웠습니다. 그러던 중 한 치킨집 사장님이 형제를 발견했습니다.\",\"Reflective\"],[\"b\",\"얘들아, 밖에 추운데 들어와.\",\"Kind\"],[\"t\",\"아저씨, 혹시 오천 원어치만 먹을 수 있을까요? 동생이 치킨을 너무 먹고 싶어 해서요.\",\"Shy teenage boy\"],[\"n\",\"사장님은 형제를 자리에 앉히고 따뜻한 치킨을 내주었습니다. 동생은 신이 나서 치킨을 먹었지만 형은 계산할 일이 걱정되었습니다.\",\"Warm\"],[\"b\",\"돈은 됐으니까 걱정하지 말고 너도 많이 먹어.\",\"Kind\"],[\"n\",\"형에게 그날의 치킨은 결코 잊을 수 없는 선물이었습니다. 그리고 일 년 뒤, 치킨 프랜차이즈 본사에 한 통의 손편지가 도착했습니다. 형이 사장님께 받은 은혜를 잊지 않고 감사의 마음을 전한 것이었습니다.\",\"Reflective\"],[\"n\",\"이 사연이 세상에 알려지자 전국에서 주문과 응원이 쏟아졌습니다. 어려운 형제에게 따뜻한 한 끼를 대접했던 사장님. 아무런 대가도 바라지 않았던 그의 선행에 수많은 사람이 보답하기 시작했습니다. 누군가에게는 평범한 치킨 한 마리였지만, 어린 형제에게는 세상이 아직 따뜻하다는 것을 알려준 한 끼였습니다.\",\"Warm\"],[\"n\",\"이 이야기가 마음에 남으셨다면 구독과 좋아요 부탁드립니다.\",\"Clear closing\"]]")
+          OUT=Path("chicken_audio");OUT.mkdir(exist_ok=True)
+          key=os.environ["GEMINI_API_KEY"]
+          voices={"n":"Algenib","b":"Alnilam","t":"Puck","c":"Leda"}
+          styles={"n":"Calm Korean male narrator.","b":"Kind mature Korean man.","t":"Natural Korean teenage boy.","c":"Young Korean child, gentle."}
+          def generate(item):
+           i,(role,script,acting)=item
+           dest=OUT/f"raw_{i:02d}.wav"
+           payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":styles[role]+" "+acting+" Natural Korean, steady conversational pace, natural connected phrasing, no shouting, no unnatural breathiness, no rushed syllables. Read exactly the full text, no additions. Finish final syllables clearly."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+           for attempt in range(1):
+            try:
+             print("REQUEST",i,attempt+1,flush=True)
+             req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+             with urllib.request.urlopen(req,timeout=45) as response:r=json.load(response)
+             audio=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+             if not audio:raise RuntimeError("No audio: "+str(r.get("status")))
+             data=base64.b64decode(audio[-1]["data"])
+             if data[:4]==b"RIFF":dest.write_bytes(data)
+             else:
+              with wave.open(str(dest),"wb") as w:
+               w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+             with wave.open(str(dest)) as w:d=w.getnframes()/w.getframerate()
+             if d<0.4:raise RuntimeError("Empty audio")
+             record={"i":i,"role":role,"voice":voices[role],"text":script,"file":dest.name,"duration":d}
+             (OUT/f"line_{i:02d}.json").write_text(json.dumps(record,ensure_ascii=False),encoding="utf8")
+             print("GENERATED",i,round(d,2),flush=True)
+             time.sleep(3)
+             return record
+            except Exception as e:
+             print("ERROR",i,attempt+1,str(e).replace(key,"[redacted]")[:350],flush=True)
+             if isinstance(e,urllib.error.HTTPError) and e.code==429:print('RATE_LIMIT',flush=True)
+             if attempt==0:return {"i":i,"error":str(e).replace(key,"[redacted]")}
+             time.sleep(65 if isinstance(e,urllib.error.HTTPError) and e.code==429 else 3)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+           records=list(ex.map(generate,list(enumerate(GROUPS,1))))
+          t=0
+          for r in records:
+           if "duration" in r:r["start"]=round(t,4);t+=r["duration"];r["end"]=round(t,4)
+          (OUT/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding="utf8")
+          print("TOTAL",round(t,3),"SUCCESS",sum("duration" in r for r in records),flush=True)
+          if any("error" in r for r in records):raise SystemExit(1)
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chicken-brothers-voices
+          path: chicken_audio/
+          retention-days: 7
