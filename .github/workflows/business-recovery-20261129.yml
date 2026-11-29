@@ -1,0 +1,69 @@
+name: Business recovery friendship Gemini
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/business-recovery-20261129.yml'
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate dialogue groups with Gemini direct REST
+        run: |
+          python -u - <<'PY'
+          from pathlib import Path
+          import os,json,urllib.request,urllib.error,base64,wave,time,concurrent.futures,io
+          GROUPS=json.loads("[[\"n\",\"사업이 잘되던 시절에는 주변에 사람이 참 많았습니다. 함께 밥을 먹자는 사람, 조언을 구하는 사람, 저를 형님이라 부르며 따르던 사람들. 하지만 사업이 어려워지자 그들의 태도가 달라지기 시작했습니다.\",\"Reflective\"],[\"b\",\"형님, 내가 진작에 그렇게 사업하면 안 된다고 했잖아요. 이제 자존심 좀 내려놓고 현실을 받아들이세요.\",\"Condescending\"],[\"n\",\"한때 제게 사업을 배우고 싶다던 사람들이 이제는 제 인생을 가르치려 들었습니다. 정작 어떻게 지내는지, 생활은 괜찮은지 물어보는 사람은 거의 없었습니다. 그중 한 친구만은 달랐습니다.\",\"Quiet sadness\"],[\"o\",\"밥은 먹고 다니냐? 힘들면 연락해. 괜히 혼자 버티지 말고.\",\"Warm sincere friend\"],[\"n\",\"저는 몇 년 동안 묵묵히 일하며 다시 일어섰습니다. 사업이 안정되자 떠났던 사람들이 하나둘 연락해 왔습니다.\",\"Measured\"],[\"b\",\"형님, 역시 제가 사람 하나는 제대로 봤다니까요. 다시 성공하실 줄 알았습니다.\",\"Flattering\"],[\"n\",\"그때 깨달았습니다. 사람을 제대로 알아볼 수 있는 순간은 내가 잘나갈 때가 아니라, 모든 것을 잃었을 때라는 것을.\",\"Reflective\"],[\"n\",\"상처 입은 독수리가 잠시 날지 못한다고 해서 날개를 잃은 것은 아닙니다. 지금 당신이 힘들다고 해서 당신의 가치까지 떨어진 것은 아닙니다. 그리고 당신이 가장 초라했을 때도 곁을 지켜준 사람을 절대 잊지 마세요.\",\"Warm\"],[\"n\",\"이 이야기가 마음에 남으셨다면 구독과 좋아요 부탁드립니다.\",\"Clear closing\"]]")
+          OUT=Path("business_recovery_audio");OUT.mkdir(exist_ok=True)
+          key=os.environ["GEMINI_API_KEY"]
+          voices={"n":"Orus","b":"Algenib","o":"Umbriel"}
+          styles={"n":"Korean male business owner in his fifties.","b":"Korean male acquaintance.","o":"Warm Korean male longtime friend."}
+          def generate(item):
+           i,(role,script,acting)=item
+           dest=OUT/f"raw_{i:02d}.wav"
+           payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":styles[role]+" "+acting+" Natural Korean, steady conversational pace, natural connected phrasing, no shouting, no unnatural breathiness, no rushed syllables. Read exactly the full text, no additions. Finish final syllables clearly."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+           for attempt in range(1):
+            try:
+             print("REQUEST",i,attempt+1,flush=True)
+             req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+             with urllib.request.urlopen(req,timeout=45) as response:r=json.load(response)
+             audio=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+             if not audio:raise RuntimeError("No audio: "+str(r.get("status")))
+             data=base64.b64decode(audio[-1]["data"])
+             if data[:4]==b"RIFF":dest.write_bytes(data)
+             else:
+              with wave.open(str(dest),"wb") as w:
+               w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+             with wave.open(str(dest)) as w:d=w.getnframes()/w.getframerate()
+             if d<0.4:raise RuntimeError("Empty audio")
+             record={"i":i,"role":role,"voice":voices[role],"text":script,"file":dest.name,"duration":d}
+             (OUT/f"line_{i:02d}.json").write_text(json.dumps(record,ensure_ascii=False),encoding="utf8")
+             print("GENERATED",i,round(d,2),flush=True)
+             time.sleep(3)
+             return record
+            except Exception as e:
+             print("ERROR",i,attempt+1,str(e).replace(key,"[redacted]")[:350],flush=True)
+             if isinstance(e,urllib.error.HTTPError) and e.code==429:print('RATE_LIMIT',flush=True)
+             if attempt==0:return {"i":i,"error":str(e).replace(key,"[redacted]")}
+             time.sleep(65 if isinstance(e,urllib.error.HTTPError) and e.code==429 else 3)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+           records=list(ex.map(generate,list(enumerate(GROUPS,1))))
+          t=0
+          for r in records:
+           if "duration" in r:r["start"]=round(t,4);t+=r["duration"];r["end"]=round(t,4)
+          (OUT/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding="utf8")
+          print("TOTAL",round(t,3),"SUCCESS",sum("duration" in r for r in records),flush=True)
+          if any("error" in r for r in records):raise SystemExit(1)
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: business-recovery-voices
+          path: business_recovery_audio/
+          retention-days: 7
