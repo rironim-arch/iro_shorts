@@ -1,0 +1,69 @@
+name: Sundol cow family Gemini
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sundol-cow-20261129.yml'
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate dialogue groups with Gemini direct REST
+        run: |
+          python -u - <<'PY'
+          from pathlib import Path
+          import os,json,urllib.request,urllib.error,base64,wave,time,concurrent.futures,io
+          GROUPS=json.loads("[[\"n\",\"아버지는 평생 시골에서 농사를 지으셨습니다. 그런 아버지에게는 십오 년 동안 키운 순돌이라는 소가 있었습니다. 어느 날 고향에 내려간 저는 아버지께 말씀드렸습니다.\",\"Reflective\"],[\"b\",\"아버지, 이제 농사도 안 지으시는데 소는 그만 파세요. 사료값도 만만치 않잖아요.\",\"Conversational\"],[\"o\",\"저 녀석이 없었으면 너 대학도 못 보냈어. 이제 늙었다고 내다 팔면 되겠냐?\",\"Older father\"],[\"n\",\"저는 아버지가 고집을 부리신다고 생각했습니다. 그러던 어느 겨울, 아버지가 갑작스럽게 세상을 떠나셨습니다. 장례를 마치고 외양간을 정리하던 중, 이웃 할머니가 찾아오셨습니다.\",\"Sad restrained\"],[\"f\",\"네 아버지가 암 수술 받고 돌아왔을 때 말이야. 저 소한테 기대서 한참을 울더라. 자식들한테는 걱정할까 봐 아프다는 말도 못 하고, 저 녀석한테만 속 이야기를 했어.\",\"Elderly woman\"],[\"n\",\"외양간에는 아버지가 앉으시던 낡은 의자가 놓여 있었습니다. 순돌이는 그 의자 옆에 서서 한참 동안 움직이지 않았습니다. 그제야 알았습니다. 제게는 그저 가축 한 마리였지만, 아버지에게는 외로운 세월을 함께 견뎌준 가족이었다는 것을. 며칠 뒤 소를 사겠다는 사람이 찾아왔습니다.\",\"Emotional restrained\"],[\"b\",\"죄송합니다. 이 소는 안 팔겠습니다.\",\"Firm\"],[\"n\",\"저는 주말마다 고향에 내려가 순돌이를 돌보기 시작했습니다. 살아 계실 때 아버지의 외로움을 알아드리지 못했지만, 아버지가 남겨두고 가신 마지막 가족만큼은 지켜주고 싶었습니다.\",\"Warm\"],[\"n\",\"이 이야기가 마음에 남으셨다면 구독과 좋아요 부탁드립니다.\",\"Clear closing\"]]")
+          OUT=Path("sundol_audio");OUT.mkdir(exist_ok=True)
+          key=os.environ["GEMINI_API_KEY"]
+          voices={"n":"Orus","b":"Orus","o":"Umbriel","f":"Gacrux"}
+          styles={"n":"Natural Korean male narrator.","b":"Korean adult son.","o":"Elderly Korean father.","f":"Elderly Korean woman."}
+          def generate(item):
+           i,(role,script,acting)=item
+           dest=OUT/f"raw_{i:02d}.wav"
+           payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":styles[role]+" "+acting+" Natural Korean, steady conversational pace, natural connected phrasing, no shouting, no unnatural breathiness, no rushed syllables. Read exactly the full text, no additions. Finish final syllables clearly."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+           for attempt in range(1):
+            try:
+             print("REQUEST",i,attempt+1,flush=True)
+             req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+             with urllib.request.urlopen(req,timeout=45) as response:r=json.load(response)
+             audio=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+             if not audio:raise RuntimeError("No audio: "+str(r.get("status")))
+             data=base64.b64decode(audio[-1]["data"])
+             if data[:4]==b"RIFF":dest.write_bytes(data)
+             else:
+              with wave.open(str(dest),"wb") as w:
+               w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+             with wave.open(str(dest)) as w:d=w.getnframes()/w.getframerate()
+             if d<0.4:raise RuntimeError("Empty audio")
+             record={"i":i,"role":role,"voice":voices[role],"text":script,"file":dest.name,"duration":d}
+             (OUT/f"line_{i:02d}.json").write_text(json.dumps(record,ensure_ascii=False),encoding="utf8")
+             print("GENERATED",i,round(d,2),flush=True)
+             time.sleep(3)
+             return record
+            except Exception as e:
+             print("ERROR",i,attempt+1,str(e).replace(key,"[redacted]")[:350],flush=True)
+             if isinstance(e,urllib.error.HTTPError) and e.code==429:print('RATE_LIMIT',flush=True)
+             if attempt==0:return {"i":i,"error":str(e).replace(key,"[redacted]")}
+             time.sleep(65 if isinstance(e,urllib.error.HTTPError) and e.code==429 else 3)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+           records=list(ex.map(generate,list(enumerate(GROUPS,1))))
+          t=0
+          for r in records:
+           if "duration" in r:r["start"]=round(t,4);t+=r["duration"];r["end"]=round(t,4)
+          (OUT/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding="utf8")
+          print("TOTAL",round(t,3),"SUCCESS",sum("duration" in r for r in records),flush=True)
+          if any("error" in r for r in records):raise SystemExit(1)
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sundol-cow-voices
+          path: sundol_audio/
+          retention-days: 7
