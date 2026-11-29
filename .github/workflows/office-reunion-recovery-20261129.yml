@@ -1,0 +1,69 @@
+name: Office reunion line eight recovery
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/office-reunion-recovery-20261129.yml'
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate dialogue groups with Gemini direct REST
+        run: |
+          python -u - <<'PY'
+          from pathlib import Path
+          import os,json,urllib.request,urllib.error,base64,wave,time,concurrent.futures,io
+          GROUPS=json.loads("[[\"n\",\"30대 시절, 저를 유독 무시하던 직장 상사가 있었습니다.\",\"Reflective first person narration.\"],[\"b\",\"자네 나이가 몇인데 아직도 이런 것까지 가르쳐줘야 하나? 솔직히 자네 같은 사람은 다른 회사 가도 오래 못 버텨.\",\"Condescending manager, restrained realistic delivery.\"],[\"n\",\"사람들 앞에서 모욕당하는 일이 반복됐지만, 먹고살기 위해 참아야 했습니다. 언젠가 저 사람보다 높은 자리에 올라 꼭 되갚아주겠다고 다짐했습니다.\",\"Quiet pain.\"],[\"n\",\"그렇게 20년이 흘렀습니다. 작은 회사를 운영하던 어느 날, 직원 채용을 위해 이력서를 살펴보다가 낯익은 이름을 발견했습니다. 과거 저를 괴롭혔던 상사였습니다.\",\"Measured storytelling.\"],[\"n\",\"면접실에 들어온 그는 저를 알아보고 당황했습니다.\",\"Build suspense.\"],[\"o\",\"어… 자네가 이 회사 대표인가?\",\"Older man, surprised and awkward.\"],[\"n\",\"네, 부장님. 정말 오랜만입니다.\",\"Polite dialogue.\"],[\"o\",\"허허… 내가 사람 볼 줄을 몰랐구먼.\",\"Embarrassed.\"],[\"n\",\"퇴직 후 시작한 사업이 실패하면서 생활이 많이 어려워졌다고 했습니다.\",\"Restrained narration.\"],[\"o\",\"내가 자네한테 면목이 없네. 괜한 곳에 찾아온 것 같군.\",\"Ashamed and subdued.\"],[\"n\",\"그는 자리에서 일어나려 했습니다.\",\"Brief transition.\"],[\"n\",\"부장님, 아직 면접 안 끝났습니다. 앉으세요. 예전에 같이 일해봐서 부장님 능력은 잘 압니다. 다만 저희 회사에서는 직원들 인격을 존중해 주셨으면 합니다.\",\"Calm and firm dialogue.\"],[\"o\",\"…고맙네. 정말 고마워.\",\"Quiet gratitude.\"],[\"n\",\"20년 동안 기다렸던 복수의 기회였습니다. 그런데 막상 그 순간이 찾아오니 알겠더군요. 제가 성공하고 싶었던 이유는 그 사람처럼 되기 위해서가 아니었습니다.\",\"Reflective emotion.\"],[\"n\",\"누군가를 짓밟을 수 있는 힘이 생겼을 때, 그 힘으로 사람을 일으켜 세울 수 있는 사람. 어쩌면 그런 사람이 진짜 강한 사람이 아닐까요?\",\"Thoughtful ending.\"],[\"n\",\"이 이야기가 마음에 남으셨다면 구독과 좋아요 부탁드립니다.\",\"Natural clear closing.\"]]")
+          OUT=Path("office_reunion_audio");OUT.mkdir(exist_ok=True)
+          key=os.environ["GEMINI_API_KEY"]
+          voices={"n":"Orus","b":"Umbriel","o":"Umbriel"}
+          styles={"n":"Natural Korean male in his fifties, first-person storyteller.","b":"Korean male manager in his forties.","o":"Same Korean manager twenty years older."}
+          def generate(item):
+           i,(role,script,acting)=item
+           dest=OUT/f"raw_{i:02d}.wav"
+           payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":styles[role]+" "+acting+" Natural Korean, steady conversational pace, natural connected phrasing, no shouting, no unnatural breathiness, no rushed syllables. Read exactly the full text, no additions. Finish final syllables clearly."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+           for attempt in range(1):
+            try:
+             print("REQUEST",i,attempt+1,flush=True)
+             req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+             with urllib.request.urlopen(req,timeout=45) as response:r=json.load(response)
+             audio=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+             if not audio:raise RuntimeError("No audio: "+str(r.get("status")))
+             data=base64.b64decode(audio[-1]["data"])
+             if data[:4]==b"RIFF":dest.write_bytes(data)
+             else:
+              with wave.open(str(dest),"wb") as w:
+               w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+             with wave.open(str(dest)) as w:d=w.getnframes()/w.getframerate()
+             if d<0.4:raise RuntimeError("Empty audio")
+             record={"i":i,"role":role,"voice":voices[role],"text":script,"file":dest.name,"duration":d}
+             (OUT/f"line_{i:02d}.json").write_text(json.dumps(record,ensure_ascii=False),encoding="utf8")
+             print("GENERATED",i,round(d,2),flush=True)
+             time.sleep(3)
+             return record
+            except Exception as e:
+             print("ERROR",i,attempt+1,str(e).replace(key,"[redacted]")[:350],flush=True)
+             if isinstance(e,urllib.error.HTTPError) and e.code==429:print('RATE_LIMIT',flush=True)
+             if attempt==0:return {"i":i,"error":str(e).replace(key,"[redacted]")}
+             time.sleep(65 if isinstance(e,urllib.error.HTTPError) and e.code==429 else 3)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+           records=list(ex.map(generate,[(i,g) for i,g in enumerate(GROUPS,1) if i==8]))
+          t=0
+          for r in records:
+           if "duration" in r:r["start"]=round(t,4);t+=r["duration"];r["end"]=round(t,4)
+          (OUT/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding="utf8")
+          print("TOTAL",round(t,3),"SUCCESS",sum("duration" in r for r in records),flush=True)
+          if any("error" in r for r in records):raise SystemExit(1)
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: office-reunion-recovery
+          path: office_reunion_audio/
+          retention-days: 7
