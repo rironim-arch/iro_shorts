@@ -72,3 +72,5 @@ jobs:
           name: land-gemini-voices
           path: land_audio/
           retention-days: 7
+
+# retry Gemini TTS connectivity test
