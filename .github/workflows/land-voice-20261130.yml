@@ -74,3 +74,5 @@ jobs:
           retention-days: 7
 
 # retry Gemini TTS connectivity test
+
+# full narration rerun after Orus smoke test success
