@@ -1,0 +1,47 @@
+name: Gemini TTS one-line test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/gemini-voice-smoke-test.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate single Korean voice sample
+        run: |
+          python - <<'PY'
+          import os,json,urllib.request,urllib.error,base64,wave,pathlib
+          key=os.environ.get("GEMINI_API_KEY","")
+          if not key:raise RuntimeError("GEMINI_API_KEY secret missing")
+          payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":"삼촌, 그 땅 삼천만 원이면 많이 쳐드리는 거예요.","annotations":[{"type":"speech_metadata","style":"Natural Korean male speaking, steady pace, clear endings."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Orus"}]}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+          try:
+            with urllib.request.urlopen(req,timeout=55) as resp:r=json.load(resp)
+          except urllib.error.HTTPError as e:
+            print("HTTP_STATUS",e.code)
+            print("ERROR_BODY",e.read().decode("utf-8","replace")[:1800])
+            raise
+          audio=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+          if not audio:
+            print("NO_AUDIO",json.dumps(r,ensure_ascii=False)[:1800])
+            raise RuntimeError("Gemini returned no audio")
+          data=base64.b64decode(audio[-1]["data"])
+          pathlib.Path("sample").mkdir(exist_ok=True)
+          p=pathlib.Path("sample/voice.wav")
+          if data[:4]==b"RIFF":p.write_bytes(data)
+          else:
+            with wave.open(str(p),"wb") as w:
+              w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+          with wave.open(str(p)) as w:print("SUCCESS_SECONDS",round(w.getnframes()/w.getframerate(),2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gemini-voice-test
+          path: sample/
