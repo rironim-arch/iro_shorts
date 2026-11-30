@@ -1,0 +1,69 @@
+name: Father test Gemini
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/father-test-20261129.yml'
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate dialogue groups with Gemini direct REST
+        run: |
+          python -u - <<'PY'
+          from pathlib import Path
+          import os,json,urllib.request,urllib.error,base64,wave,time,concurrent.futures,io
+          GROUPS=json.loads("[[\"f\",\"아버지 정신이 더 나빠지기 전에 아파트부터 내 명의로 돌려놔야겠어.\",\"Secretive\"],[\"n\",\"방 안에 누워 있던 저는 딸의 통화 내용을 듣고 충격을 받았습니다. 올해 여든 살인 저는 평생 악착같이 일해 작은 건물 한 채와 아파트 두 채를 마련했습니다. 아내가 세상을 떠난 뒤, 저는 세 자녀에게 재산을 골고루 나눠줄 생각이었습니다. 특히 매주 찾아와 반찬을 챙겨주던 둘째 딸에게는 아파트 한 채를 물려주려고 했습니다. 어느 날 딸이 제게 물었습니다.\",\"Reflective\"],[\"f\",\"아버지, 어차피 저한테 주실 아파트인데 미리 명의 이전해 주시면 안 돼요?\",\"Persuasive\"],[\"n\",\"아직은 아니다. 나도 남은 인생을 생각해야지. 그날 이후 딸의 태도가 조금씩 달라졌습니다. 저는 자식들의 속마음이 궁금해져 기억력이 나빠진 척하기 시작했습니다. 얼마 지나지 않아 딸은 제 통장과 인감도장을 찾기 시작했고, 형제들을 불러 모았습니다.\",\"Calm\"],[\"f\",\"아버지 저러다가 큰일 나겠어. 요양원 알아보고 재산도 미리 정리하자.\",\"Calculating\"],[\"n\",\"그러자 평소 저와 사이가 좋지 않았던 막내아들이 화를 냈습니다.\",\"Narrative\"],[\"b\",\"누나, 아버지 병원부터 모시고 가야지. 왜 재산 이야기부터 하는 거야?\",\"Upset\"],[\"f\",\"내가 지금까지 아버지한테 얼마나 잘했는데 네가 뭔데 참견이야?\",\"Angry\"],[\"n\",\"막내는 기가 막힌다는 듯 대답했습니다.\",\"Narrative\"],[\"b\",\"누나가 매주 가져다드린 반찬, 그거 우리 집사람이 만든 거잖아!\",\"Indignant\"],[\"n\",\"저는 그제야 알았습니다. 지난 오 년 동안 제 반찬을 만들어준 사람이 막내며느리였다는 사실을 말입니다. 저는 조용히 방문을 열고 나왔습니다. 그만해라. 나 치매 아니다. 딸의 얼굴이 순식간에 굳어졌습니다. 너에게 아파트 한 채를 주려고 했다. 그런데 이제 그럴 생각 없다. 그러자 딸이 소리쳤습니다.\",\"Firm\"],[\"f\",\"그럼 제가 지금까지 아버지한테 잘한 건 뭐가 돼요?\",\"Shocked\"],[\"n\",\"저는 딸을 바라보며 씁쓸하게 대답했습니다. 너한테 그동안의 효도는 아파트 한 채를 받기 위한 거래였더냐? 그날 이후 저는 살아 있는 동안 재산을 물려주지 않기로 했습니다. 평생 자식들을 위해 살아왔으니, 이제 남은 인생만큼은 저 자신을 위해 살기로 했습니다. 이 이야기가 마음에 남으셨다면 구독과 좋아요 부탁드립니다.\",\"Bittersweet\"]]")
+          OUT=Path("father_test_audio");OUT.mkdir(exist_ok=True)
+          key=os.environ["GEMINI_API_KEY"]
+          voices={"n":"Umbriel","b":"Alnilam","f":"Kore"}
+          styles={"n":"Elderly Korean man aged eighty, dignified natural narration.","b":"Korean son aged fifty.","f":"Warm mature Korean wife."}
+          def generate(item):
+           i,(role,script,acting)=item
+           dest=OUT/f"raw_{i:02d}.wav"
+           payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":styles[role]+" "+acting+" Natural Korean, steady conversational pace, natural connected phrasing, no shouting, no unnatural breathiness, no rushed syllables. Read exactly the full text, no additions. Finish final syllables clearly."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+           for attempt in range(1):
+            try:
+             print("REQUEST",i,attempt+1,flush=True)
+             req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+             with urllib.request.urlopen(req,timeout=45) as response:r=json.load(response)
+             audio=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+             if not audio:raise RuntimeError("No audio: "+str(r.get("status")))
+             data=base64.b64decode(audio[-1]["data"])
+             if data[:4]==b"RIFF":dest.write_bytes(data)
+             else:
+              with wave.open(str(dest),"wb") as w:
+               w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+             with wave.open(str(dest)) as w:d=w.getnframes()/w.getframerate()
+             if d<0.4:raise RuntimeError("Empty audio")
+             record={"i":i,"role":role,"voice":voices[role],"text":script,"file":dest.name,"duration":d}
+             (OUT/f"line_{i:02d}.json").write_text(json.dumps(record,ensure_ascii=False),encoding="utf8")
+             print("GENERATED",i,round(d,2),flush=True)
+             time.sleep(3)
+             return record
+            except Exception as e:
+             print("ERROR",i,attempt+1,str(e).replace(key,"[redacted]")[:350],flush=True)
+             if isinstance(e,urllib.error.HTTPError) and e.code==429:print('RATE_LIMIT',flush=True)
+             if attempt==0:return {"i":i,"error":str(e).replace(key,"[redacted]")}
+             time.sleep(65 if isinstance(e,urllib.error.HTTPError) and e.code==429 else 3)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+           records=list(ex.map(generate,list(enumerate(GROUPS,1))))
+          t=0
+          for r in records:
+           if "duration" in r:r["start"]=round(t,4);t+=r["duration"];r["end"]=round(t,4)
+          (OUT/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding="utf8")
+          print("TOTAL",round(t,3),"SUCCESS",sum("duration" in r for r in records),flush=True)
+          if any("error" in r for r in records):raise SystemExit(1)
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: father-test-voices
+          path: father_test_audio/
+          retention-days: 7
