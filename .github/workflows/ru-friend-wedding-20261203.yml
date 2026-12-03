@@ -1,0 +1,52 @@
+name: Ru friend wedding correction
+on:
+  push:
+    paths: ['.github/workflows/ru-friend-wedding-20261203.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=[["n","15년 동안 밥 한 번 얻어먹은 적 없는 친구였습니다. 그런데 제가 사업에 실패하자 그 친구마저 저를 피하기 시작했습니다. 저희는 15년 전 같은 직장에서 만났습니다. 저는 인테리어 업체를 운영했고, 친구는 작은 공장에서 일했습니다. 만날 때마다 밥값과 술값은 늘 제 몫이었습니다."],["n","됐어. 내가 너보다 좀 더 벌잖아. 친구가 결혼할 때는 형편이 넉넉하지 않다는 걸 알고 축의금으로 100만 원을 건넸습니다. 신혼집에 필요한 가전제품도 사주었습니다. 그런데 어느 날, 거래처가 부도나면서 제 사업도 무너졌습니다. 직원들의 밀린 월급을 정리하고 나니 생활비조차 부족했습니다. 답답한 마음에 친구에게 전화했습니다."]]
+          voices={"n":"Orus","r":"Algenib","g":"Umbriel"}
+          out=pathlib.Path("ru_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural expressive Korean speech, full clear endings, consistent pace, no omissions. "+({"n":"Reflective middle aged Korean man, natural narration and dialogue","r":"Middle aged Korean man, natural dialogue","g":"Elderly Korean father, stern but caring, natural speech"}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-friend-wedding-voices
+          path: ru_audio/
+          retention-days: 7
