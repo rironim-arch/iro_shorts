@@ -1,0 +1,52 @@
+name: Ru story - father remarriage and care
+on:
+  push:
+    paths: ['.github/workflows/ru-father-remarriage-care-20261205.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"son\",\"아버지, 재혼하실 거면 집부터 저희 명의로 돌려주세요.\"],[\"dad\",\"자식들에게 재혼 이야기를 꺼냈다가 들은 말입니다. 올해 일흔넷, 아내를 떠나보내고 혼자 산 지 육 년이 됐습니다.\"],[\"dad\",\"아들과 딸, 두 자식을 키웠지만 명절이 아니면 얼굴 보기도 어려웠습니다.\"],[\"dad\",\"그러던 중 복지관에서 저보다 세 살 어린 여사님을 만났습니다. 함께 밥을 먹고 산책하면서 오랜만에 사는 재미를 느꼈습니다. 하지만 자식들은 재혼을 반대했습니다.\"],[\"daughter\",\"아버지, 그분 자녀들한테 우리 재산이 넘어가면 어떡해요?\"],[\"dad\",\"결국 자식들의 반대에 재혼 이야기를 접었습니다. 그러던 어느 날, 화장실에서 넘어져 병원에 입원했습니다.\"],[\"dad\",\"아들과 딸에게 연락했지만 모두 직장과 아이들 때문에 바쁘다고 했습니다. 그런데 입원 소식을 들은 여사님은 매일 병원에 찾아오셨습니다.\"],[\"dad\",\"제 옷을 빨아주시고, 제가 좋아하는 반찬까지 챙겨주셨습니다. 퇴원을 앞두고 두 자식이 병원에 찾아왔습니다.\"],[\"son\",\"아버지, 이제 혼자 사시는 건 위험하니까 요양원을 알아봤어요.\"],[\"daughter\",\"비용은 아버지 연금으로 충당하면 될 것 같아요.\"],[\"dad\",\"저는 자식들에게 물었습니다. 내가 재혼하면 안 되는 이유가 정말 나를 걱정해서였니? 두 자식 모두 아무런 대답도 하지 못했습니다.\"],[\"dad\",\"내가 아플 때 곁을 지켜준 사람은 너희가 아니라 그 여사님이었다. 내가 누구와 살지는 걱정하면서, 내가 얼마나 외롭게 사는지는 한 번이라도 생각해 봤니?\"],[\"dad\",\"며칠 뒤 저는 여사님을 찾아가 다시 청혼했습니다. 그리고 자식들에게도 단호하게 말했습니다.\"],[\"dad\",\"평생 너희를 위해 살았다. 이제 남은 인생은 나를 위해 살고 싶다. 내 재산도 내 노후를 위해 쓸 거다.\"],[\"dad\",\"공감하셨다면 구독, 좋아요.\"]]")
+          voices={"dad":"Umbriel","son":"Algenib","daughter":"Kore"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural expressive Korean speech, full clear endings, consistent pace, no omissions. "+({"n":"Korean male in his early fifties, warm mature reflective narrator, natural steady storytelling, conversational in direct speech","f":"Korean male age 49 to 53, mature slightly weathered deep voice, restrained anxious and hesitant everyday speech, final lunch line quietly relieved, no theatrical exaggeration"}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-father-remarriage-care-gemini-voices
+          path: shorter_audio/
+          retention-days: 7
