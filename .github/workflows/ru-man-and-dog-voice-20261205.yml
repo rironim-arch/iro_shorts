@@ -1,0 +1,52 @@
+name: Ru story - the man and his dog
+on:
+  push:
+    paths: ['.github/workflows/ru-man-and-dog-voice-20261205.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"n\",\"마흔여덟 살, 저는 더 이상 사람을 믿지 않습니다.\"],[\"n\",\"믿었던 친구는 빌려 간 돈을 갚지 않고 연락을 끊었고, 평생 함께할 줄 알았던 아내와도 결국 헤어졌습니다.\"],[\"n\",\"힘들 때 곁에 있겠다던 사람들도 하나둘 떠나갔습니다. 어느 순간부터 사람을 만나는 것조차 싫어졌습니다.\"],[\"n\",\"퇴근하면 혼자 술을 마셨고, 주말이면 집 밖으로 나가지 않았습니다.\"],[\"n\",\"그러던 어느 날, 지인의 사정으로 작은 강아지 한 마리를 데려오게 되었습니다.\"],[\"n\",\"처음에는 밥을 챙겨주고 배변을 치우는 것조차 귀찮았습니다.\"],[\"n\",\"그런데 이 녀석은 제가 무슨 일을 하는지, 돈을 얼마나 버는지 따지지 않았습니다. 아무리 늦게 퇴근해도 현관 앞에서 꼬리를 흔들며 저를 반겨줬습니다.\"],[\"n\",\"어느 날, 직장에서 안 좋은 일이 있어 소파에 멍하니 앉아 있었습니다. 녀석이 제 무릎 위로 올라와 가만히 손을 핥았습니다.\"],[\"n\",\"저도 모르게 눈물이 흘렀습니다. 너는 내가 뭐가 그렇게 좋냐…\"],[\"n\",\"그날 이후 술을 줄이고 매일 저녁 산책을 나갔습니다. 산책길에서 만나는 사람들과도 조금씩 인사를 나누기 시작했습니다.\"],[\"n\",\"아직도 사람을 믿는 것이 두렵습니다. 하지만 이 작은 녀석 덕분에 다시 누군가에게 마음을 주는 법을 배우고 있습니다.\"],[\"n\",\"제가 녀석에게 집을 마련해 줬다면, 녀석은 제게 살아갈 이유를 만들어 줬습니다.\"],[\"n\",\"공감하셨다면 구독, 좋아요.\"]]")
+          voices={"n":"Charon"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural expressive Korean speech, full clear endings, consistent pace, no omissions. Mature Korean male age 48, quiet intimate reflective narration, restrained sadness becoming warm hope, no theatrical acting. Speak the text exactly, steady natural pace.")}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-man-and-dog-gemini-voices
+          path: shorter_audio/
+          retention-days: 7
