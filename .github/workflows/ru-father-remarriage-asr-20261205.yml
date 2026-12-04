@@ -1,0 +1,45 @@
+name: Ru father remarriage - actual Korean speech verification
+on:
+  push:
+    paths: ['.github/workflows/ru-father-remarriage-asr-20261205.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  asr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ru-father-remarriage-care-gemini-voices
+          run-id: 47406147127
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: voice
+      - name: Install ASR
+        run: pip install --quiet faster-whisper
+      - name: Verify Korean speech and timings
+        run: |
+          python - <<'PY'
+          import json,pathlib
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("voice")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            segs,info=model.transcribe(str(p),language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[]; texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==15
+          pathlib.Path("asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ru-father-remarriage-asr
+          path: asr.json
+          retention-days: 7
