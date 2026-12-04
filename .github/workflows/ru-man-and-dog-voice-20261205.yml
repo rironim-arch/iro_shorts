@@ -21,7 +21,7 @@ jobs:
           out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
           records=[]
           for i,(role,script) in enumerate(lines,1):
-            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural expressive Korean speech, full clear endings, consistent pace, no omissions. Mature Korean male age 48, quiet intimate reflective narration, restrained sadness becoming warm hope, no theatrical acting. Speak the text exactly, steady natural pace.")}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural expressive Korean speech, full clear endings, consistent pace, no omissions. Mature Korean male age 48, quiet intimate reflective narration, restrained sadness becoming warm hope, no theatrical acting. Speak the text exactly, steady natural pace."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
             for retry in range(3):
               try:
                 req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
