@@ -1,0 +1,52 @@
+name: Ru story - high school carpenter reunion
+on:
+  push:
+    paths: ['.github/workflows/ru-carpenter-reunion-voice-20261204.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"f\",\"야… 혹시 너희 회사에 나 일할 자리 없을까?\"],[\"n\",\"얼마 전 고등학교 동창에게 전화가 왔습니다. 학창 시절 공부를 잘했던 친구는 좋은 대학에 진학했고, 저는 집안 형편이 어려워 졸업하자마자 목수 보조로 일했습니다. 친구가 대기업에 취직했다는 소식을 들었을 때는 정말 부러웠습니다.\"],[\"n\",\"저도 먼지투성이 작업복 대신 정장을 입고 출근하고 싶었습니다. 하지만 먹고살기 위해 묵묵히 기술을 배웠습니다. 그렇게 삼십 년이 흘러 저는 직원 다섯 명을 둔 작은 인테리어 업체를 운영하고 있습니다.\"],[\"n\",\"그런데 친구가 구조조정으로 회사를 그만둔 지 벌써 칠 개월이 됐다고 합니다.\"],[\"f\",\"처음엔 금방 취직할 줄 알았어. 연봉을 절반으로 낮춰도 연락이 없더라. 애들 학비도 들어가고 대출금도 갚아야 하는데, 매일 집에 있으니 미치겠다.\"],[\"n\",\"친구는 한참을 망설이다 말했습니다.\"],[\"f\",\"나도 목수 일 좀 배우면 안 될까? 처음부터 뭐든 할게.\"],[\"n\",\"처음에는 자재 나르고 청소하는 일부터 해야 하는데 괜찮겠어?\"],[\"f\",\"그럼… 지금은 일할 곳만 있어도 감사하지.\"],[\"n\",\"며칠 뒤, 친구는 작업복을 입고 현장에 나왔습니다. 함께 점심을 먹는데 친구가 웃으며 말했습니다.\"],[\"f\",\"야, 오랜만에 일하고 먹는 밥이라 그런가. 참 맛있다.\"],[\"n\",\"그 모습을 보니 마음이 뭉클했습니다. 젊은 시절에는 가난 때문에 어쩔 수 없이 배웠던 기술. 그 기술이 지금은 제 가족을 먹여 살리고, 친구에게 새로운 기회까지 줄 수 있게 되었습니다. 인생은 출발선만 보고 판단할 수 없는 것 같습니다.\"],[\"n\",\"공감하셨다면 구독, 좋아요.\"]]")
+          voices={"n":"Charon","f":"Algenib"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural expressive Korean speech, full clear endings, consistent pace, no omissions. "+({"n":"Korean male in his early fifties, warm mature reflective narrator, natural steady storytelling, conversational in direct speech","f":"Korean male age 49 to 53, mature slightly weathered deep voice, restrained anxious and hesitant everyday speech, final lunch line quietly relieved, no theatrical exaggeration"}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-carpenter-reunion-gemini-voices
+          path: shorter_audio/
+          retention-days: 7
