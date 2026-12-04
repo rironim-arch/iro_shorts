@@ -18,17 +18,21 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: voice
       - name: Install ASR
-        run: pip install --quiet faster-whisper
+        run: pip install --quiet faster-whisper scipy
       - name: Verify Korean speech and timings
         run: |
           python - <<'PY'
-          import json,pathlib
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
           from faster_whisper import WhisperModel
           root=pathlib.Path("voice")
           model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
           result=[]
           for p in sorted(root.glob("*.wav")):
-            segs,info=model.transcribe(str(p),language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
             words=[]; texts=[]
             for s in segs:
               texts.append(s.text)
