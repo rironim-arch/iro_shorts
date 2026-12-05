@@ -1,0 +1,77 @@
+name: Ru story - former mother-in-law
+on:
+  push:
+    paths: ['.github/workflows/ru-ex-mother-in-law-20261206.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"n\",\"남편과 이혼한 지 오 년이 됐습니다. 그런데 얼마 전, 전 시어머니의 병원비를 대신 내드렸습니다.\"],[\"n\",\"결혼 생활 십팔 년 동안 남편 때문에 참 많이 울었습니다. 하지만 시어머니만큼은 제게 따뜻한 분이셨습니다.\"],[\"n\",\"명절에 음식을 준비할 때면 오히려 저를 앉혀놓고 아들에게 일을 시키셨습니다. 제가 몸살로 앓아누웠을 때는 직접 죽을 끓여다 주셨습니다.\"],[\"n\",\"친정어머니를 일찍 여읜 저에게는 친엄마 같은 분이셨습니다. 남편의 외도로 이혼하던 날, 시어머니는 제 손을 꼭 잡으셨습니다.\"],[\"m\",\"내 아들이지만 내가 편들어 줄 수가 없구나. 그동안 정말 고생 많았다.\"],[\"n\",\"그렇게 헤어진 후에도 가끔 안부를 주고받았습니다. 그러던 어느 날, 시어머니께서 고관절 수술을 받으셨다는 소식을 들었습니다.\"],[\"n\",\"병원에 찾아가 보니 전남편은 사업이 어려워 병원비도 제대로 마련하지 못한 상황이었습니다. 저는 부족한 병원비 이백만 원을 대신 내드렸습니다.\"],[\"n\",\"그 사실을 알게 된 시어머니는 눈물을 흘리셨습니다.\"],[\"m\",\"네가 무슨 의무가 있다고 이러니. 이제 우리 식구도 아닌데…\"],[\"n\",\"저는 어머니의 손을 잡으며 말했습니다.\"],[\"n\",\"어머니, 제가 그 사람하고 이혼했지, 어머니한테 받은 사랑까지 잊은 건 아니잖아요.\"],[\"n\",\"시어머니는 한참 동안 제 손을 놓지 않으셨습니다. 인연은 끝났지만 은혜까지 사라지는 것은 아니었습니다.\"],[\"n\",\"공감하셨다면 구독, 좋아요.\"]]")
+          voices={"n":"Kore","m":"Gacrux"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural expressive Korean speech, full clear endings, consistent pace, no omissions. "+({"n":"Korean woman in her late forties, intimate natural mature storytelling with restrained emotion, gentle conversational direct speech, consistent pace","m":"Korean woman in her seventies, warm older voice with natural tremor, sorrowful and affectionate, no exaggerated crying, clear endings"}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==13
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-ex-mother-in-law-gemini-voices
+          path: shorter_audio/
+          retention-days: 7
