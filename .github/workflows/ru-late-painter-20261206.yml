@@ -1,0 +1,77 @@
+name: Ru story - a painter at sixty
+on:
+  push:
+    paths: ['.github/workflows/ru-late-painter-20261206.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"d\",\"엄마, 그림을 이렇게 잘 그리면서 왜 지금까지 안 그렸어?\"],[\"n\",\"예순 살, 처음으로 제 그림이 전시장에 걸린 날 딸에게 들은 말입니다. 어릴 적 제 꿈은 화가였습니다.\"],[\"n\",\"미술 선생님도 대학 진학을 권하셨지만 아버지는 반대하셨습니다.\"],[\"f\",\"우리 형편에 대학은 무슨 대학이냐. 동생들도 먹여 살려야지.\"],[\"n\",\"결국 고등학교를 졸업하고 봉제공장에 취직했습니다. 스물넷에 결혼하고 두 아이를 키우면서 식당 일까지 했습니다.\"],[\"n\",\"그렇게 사십 년 가까운 세월이 흘렀습니다. 어느 날 집을 정리하다 학창 시절 그렸던 그림과 상장들을 발견했습니다.\"],[\"n\",\"한 장씩 펼쳐보는데 눈물이 쏟아졌습니다. 저에게도 꿈이 있었다는 사실을 잊고 살았습니다.\"],[\"n\",\"쉰아홉에 문화센터 미술반에 등록했습니다. 굳어진 손으로 붓을 잡고, 식당 일을 마치면 늦은 밤까지 그림을 그렸습니다.\"],[\"n\",\"그렇게 일 년 뒤, 미술 선생님의 권유로 지역 전시회에 작품을 출품했습니다. 전시회 당일, 아들과 딸이 꽃다발을 들고 찾아왔습니다.\"],[\"n\",\"제 그림을 바라보던 딸이 눈물을 글썽였습니다.\"],[\"d\",\"엄마도 꿈이 있었을 텐데… 우리 때문에 포기한 거야?\"],[\"n\",\"저는 딸의 손을 잡으며 웃었습니다. 포기한 게 아니야. 조금 늦게 시작한 거지.\"],[\"n\",\"예순이 된 지금, 저는 다음 전시회를 준비하고 있습니다. 꽃마다 피어나는 계절이 다르듯, 사람에게도 저마다의 때가 있는 것 같습니다.\"],[\"n\",\"마음에 남으셨다면 구독과 좋아요 부탁드립니다.\"]]")
+          voices={"n":"Gacrux","d":"Kore","f":"Umbriel"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural expressive Korean speech, full clear endings, consistent pace, no omissions. "+({"n":"Korean woman aged 60, warm mature reflective voice, clear brisk but natural consistent storytelling, emotional restraint and quiet joy, conversational when quoting herself, no exaggerated crying","d":"Korean daughter in her mid thirties, warm and surprised, tender natural everyday Korean dialogue","f":"Korean father in his late forties in the early 1980s, weary practical mature male tone, natural concise conversation without shouting"}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==14
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-late-painter-gemini-voices
+          path: shorter_audio/
+          retention-days: 7
