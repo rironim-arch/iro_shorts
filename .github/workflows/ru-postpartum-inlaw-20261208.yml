@@ -1,0 +1,77 @@
+name: Ru story - postpartum in-law property demand
+on:
+  push:
+    paths: ['.github/workflows/ru-postpartum-inlaw-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"m\",\"사돈, 손주도 태어났으니 아파트 명의를 우리 아들 앞으로 바꿔주시죠.\"],[\"n\",\"딸이 출산한 지 일주일 만에 사돈에게 들은 말입니다. 결혼 당시 사돈댁은 돈 한 푼 보태지 않았습니다. 결국 저희 부부가 노후자금으로 딸에게 아파트를 마련해 줬습니다.\"],[\"mother\",\"사돈, 그 집은 저희가 딸에게 사준 집인데요?\"],[\"m\",\"남자가 가장인데 집이 여자 명의면 우리 아들 체면이 뭐가 돼요?\"],[\"d\",\"어머니, 저희 부모님한테 너무하시는 거 아니에요?\"],[\"m_angry\",\"얘가 애 하나 낳았다고 유세 떠는 거야?\"],[\"n\",\"그때 참다못한 사위가 소리쳤습니다.\"],[\"s_angry\",\"엄마! 내가 신혼집 마련하려고 모았던 오천만 원, 엄마 빚 갚는 데 썼잖아!\"],[\"m_angry\",\"내가 널 어떻게 키웠는데 그깟 오천만 원이 아까워?\"],[\"s_angry\",\"그래서 장인어른, 장모님이 집까지 마련해 주셨잖아! 고맙다는 말은 못 할망정 집을 뺏으려고 해?\"],[\"m_angry\",\"기가 막혀서! 앞으로 나 볼 생각 하지 마!\"],[\"s_angry\",\"그래! 그리고 매달 보내주는 백만 원도 이제 안 보낼 거야!\"],[\"n\",\"사돈은 화를 내며 조리원을 나갔습니다. 그런데 한 달 뒤, 사위에게 전화가 왔습니다.\"],[\"m_phone\",\"너 이번 달 생활비는 왜 안 보내니?\"],[\"s_firm\",\"엄마가 나 보지 말라며?\"],[\"m_phone\",\"부모 자식 사이에 그걸 아직도 마음에 담아두니?\"],[\"s_firm\",\"엄마, 아들로 키운 거야? 노후대책으로 키운 거야?\"],[\"m_angry\",\"뭐? 너 지금 말 다 했어?\"],[\"s_firm\",\"응. 이제 내 아내하고 아이를 위해 살 거야.\"],[\"n\",\"사위는 그대로 전화를 끊었습니다.\"],[\"cta\",\"마음에 남으셨다면 구독과 좋아요 부탁드립니다.\"]]")
+          voices={"m":"Kore","m_angry":"Kore","m_phone":"Kore","n":"Gacrux","mother":"Gacrux","d":"Leda","s_angry":"Orus","s_firm":"Orus","cta":"Gacrux"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak only the exact Korean script, natural Korean pronunciation, no extra words. Clear complete endings, moderate brisk pace without rushing or excessive pauses. "+({"m":"Korean woman age 60, self-entitled mother-in-law. Speak conversationally with a condescending, shamelessly matter-of-fact tone, not a narrator, a subtle sneer. Natural Korean rhythm.","m_angry":"Same Korean mother-in-law age 60, furious and self-righteous, sharp contemptuous raised voice, incredulous, biting emphasis; never apologetic or suddenly submissive. Clearly enunciate, no additional words.","m_phone":"Same Korean mother-in-law age 60 on a phone a month later, matter-of-fact and shameless as if nothing happened, impatient expectation, no apology, no fake crying. Natural clear conversational voice.","n":"Korean woman age 59, mother of the daughter, calm retrospective storytelling, restrained hurt, concise moderately brisk rhythm without long dramatic pauses.","mother":"Same Korean woman age 59 as narrator, genuinely bewildered, polite but firm, conversational direct speech.","d":"Korean woman age 32, exhausted after childbirth, hurt and increasingly angry, protective of her parents, natural clear delivery.","s_angry":"Korean man age 34 in a realistic family argument, anger erupting after prolonged restraint, protective of his wife, forceful raw raised voice, crisp consonants, intelligible, not theatrical screaming. No extra words.","s_firm":"Same Korean man age 34, one month later on telephone, controlled cold disappointment and firm final resolve, natural conversational timing, no exaggerated pauses.","cta":"Same mature Korean female narrator, warm brief sincere closing, clear complete sentence."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==21
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-postpartum-inlaw-gemini-voices
+          path: shorter_audio/
+          retention-days: 7
