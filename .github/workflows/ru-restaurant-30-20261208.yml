@@ -1,0 +1,77 @@
+name: Ru story - restaurant and thirty coworkers
+on:
+  push:
+    paths: ['.github/workflows/ru-restaurant-30-20261208.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"rude\",\"아저씨, 혼자 오실 거면 점심시간 피해서 오세요. 네 명 앉을 자리에 혼자 앉아 있으면 손해잖아요.\"],[\"n\",\"실직하고 새로운 직장을 알아보던 시절, 저는 동네 식당에서 자주 혼자 밥을 먹었습니다. 어느 날은 밥을 먹고 있는데 사장님이 다가왔습니다.\"],[\"rude\",\"단체 손님 왔으니까 저쪽 구석으로 자리 좀 옮겨주세요.\"],[\"n\",\"기분이 상한 저는 그날 이후 바로 옆 식당으로 다녔습니다. 그곳 사장님은 혼자 가도 항상 반갑게 맞아주시고 반찬도 넉넉하게 챙겨주셨습니다.\"],[\"n\",\"얼마 후 저는 직원 삼십 명 규모의 회사에 관리부장으로 취업했습니다. 회식 장소를 정하는 것도 제 업무였습니다.\"],[\"n\",\"저는 분기마다 직원 삼십 명의 회식을 그 친절한 식당에 예약했습니다. 어느 날 예전 식당 주인이 회식하는 저를 발견하고 찾아왔습니다.\"],[\"flatter\",\"어머, 아저씨! 취직하셨나 봐요? 다음 회식은 우리 집에서 하세요. 서비스 많이 드릴게요.\"],[\"firm\",\"제가 혼자 왔을 때는 자리만 차지한다고 하셨잖아요.\"],[\"excuse\",\"아유, 장사하다 보면 그럴 수도 있죠. 아직도 그걸 마음에 담아두셨어요?\"],[\"firm\",\"그럼요. 제가 백수일 때도 웃으면서 밥을 차려주신 옆집 사장님도 기억하고 있고요.\"],[\"n\",\"식당 주인은 멋쩍은 표정으로 돌아갔습니다. 지금도 저희 회사는 분기마다 그 친절한 식당에서 삼십 명이 함께 회식합니다.\"],[\"cta\",\"마음에 남으셨다면 구독과 좋아요 부탁드립니다.\"]]")
+          voices={"rude":"Kore","flatter":"Kore","excuse":"Kore","n":"Charon","firm":"Charon","cta":"Charon"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the Korean script. Clear natural Korean pronunciation, complete endings, no added words or omitted syllables. Brisk natural pace, no excessive pauses. "+({"rude":"Korean woman age 55, impatient business owner, dismissive, cold and casually rude, realistic conversational delivery, sharp but not shouting.","flatter":"Same Korean woman age 55, abruptly friendly and opportunistic, cheerful sales pitch, ingratiating and slightly exaggerated smile in the voice, natural conversational speech.","excuse":"Same Korean woman, embarrassed but unapologetic, dismisses her earlier behavior with a casual excuse, awkward laugh in tone but do not add laughter or words.","n":"Korean man age 52, first-person retrospective storytelling, warm grounded conversational rhythm, concise brisk delivery, emotionally restrained and clear.","firm":"Same Korean man age 52, calm and firm, pointed disappointment, realistic conversational response with understated confidence, not angry or theatrical.","cta":"Same Korean man narrator, warm brief sincere closing, complete ending."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==12
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-restaurant-30-gemini-voices
+          path: shorter_audio/
+          retention-days: 7
