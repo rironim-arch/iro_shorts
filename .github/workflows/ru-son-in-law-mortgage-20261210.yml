@@ -1,0 +1,77 @@
+name: Ru story - son-in-law mortgage demand
+on:
+  push:
+    paths: ['.github/workflows/ru-son-in-law-mortgage-20261210.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"m\",\"자네가 평생 월급쟁이로 살아봐야 얼마나 모으겠어? 그냥 그 집 담보로 처남 좀 도와줘!\"],[\"n\",\"결혼한 지 십이 년, 장모님은 사업하는 처남과 저를 끊임없이 비교했습니다.\"],[\"m\",\"우리 아들은 한 달에 천만 원씩 버는데, 자네는 마흔이 넘어서 월 사백도 못 버니?\"],[\"b\",\"매형, 그렇게 살다가는 애들 대학 등록금도 못 대겠어요.\"],[\"n\",\"저는 아내를 생각해 참았습니다. 그러던 어느 날, 장인 장모님과 처남이 저희 집에 찾아왔습니다. 장모님은 대출 서류를 내밀었습니다.\"],[\"m\",\"처남 사업이 좀 어려워졌어. 자네 집 담보로 이억만 마련해 줘.\"],[\"h\",\"어머니, 이 집이 저희 전 재산입니다.\"],[\"b\",\"매형! 어차피 집 팔 것도 아니잖아요. 이자만 제가 내면 되는데 뭐가 문제예요?\"],[\"n\",\"제가 거절하자 장모님은 버럭 소리를 질렀습니다.\"],[\"m_angry\",\"내가 딸을 잘못 시집보냈어! 돈도 못 벌면서 처가에 도움도 안 되는 인간한테!\"],[\"n\",\"그 순간 아내가 방에서 통장을 가져와 식탁 위에 던졌습니다.\"],[\"w\",\"엄마! 이거 똑똑히 봐! 지난 칠 년 동안 매달 오십만 원, 아빠 수술비 천오백만 원, 엄마 치과 치료비 오백만 원! 전부 이 사람이 내준 돈이야!\"],[\"n\",\"장모님의 표정이 굳어졌습니다.\"],[\"w\",\"엄마가 그렇게 자랑하는 아들은 그동안 뭘 했는데?\"],[\"b\",\"누나! 가족끼리 준 돈 가지고 생색내는 거야?\"],[\"w\",\"생색? 넌 작년에 외제차 뽑으면서 아빠 수술비 없다고 했잖아!\"],[\"n\",\"그때 장인어른이 조용히 입을 열었습니다.\"],[\"f\",\"당신, 그동안 우리 딸이 돈 벌어서 보내준 거라며? 김 서방 돈인 줄 알면서도 그렇게 무시한 거야?\"],[\"n\",\"장모님은 아무 말도 하지 못했습니다.\"],[\"f_angry\",\"그리고 너! 사업하는 놈이 매형 집까지 날려 먹으려고 찾아와?\"],[\"n\",\"처남이 자리에서 벌떡 일어났습니다.\"],[\"b\",\"아버지까지 왜 이러세요!\"],[\"f_angry\",\"당장 그 서류 챙겨서 나가!\"],[\"n\",\"아내는 장모님을 바라보며 마지막으로 말했습니다.\"],[\"w\",\"엄마, 그렇게 잘난 아들한테 생활비 받아. 다음 달부터 우리한테는 단돈 만 원도 기대하지 마!\"],[\"n\",\"저는 그날 처음으로 처가 식구들 앞에서 고개를 숙이지 않았습니다.\"],[\"cta\",\"마음에 남으셨다면 구독과 좋아요 부탁드립니다.\"]]")
+          voices={"m":"Gacrux","m_angry":"Gacrux","n":"Charon","h":"Charon","b":"Orus","w":"Kore","f":"Umbriel","f_angry":"Umbriel","cta":"Charon"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the Korean script. Clear natural Korean pronunciation, complete endings, no added words or omitted syllables. Brisk natural pace, no excessive pauses. "+({"m":"Korean woman age 64, condescending self-important mother-in-law, contemptuous matter-of-fact conversational delivery, no narrator cadence.","m_angry":"Same mother-in-law, sharp angry insulting voice, biting emphasis, realistic argument not theatrical screaming.","n":"Korean man age 45, first-person retrospective storytelling, naturally brisk clear Korean, restrained emotion, no prolonged pauses.","h":"Same Korean man as narrator, respectfully firm, uncomfortable but determined, conversational.","b":"Korean man age 39, arrogant businessman, dismissive smirk, entitled and defensive, natural conversational delivery.","w":"Korean woman age 42, years of suppressed resentment erupting, furious and protective of husband, sharp emphatic but intelligible words, forceful natural delivery.","f":"Korean man age 68, quiet deep older voice, shocked and deeply disappointed, controlled direct questioning.","f_angry":"Same older Korean father, suddenly stern furious voice, authoritative forceful emphasis, clear complete endings.","cta":"Same male narrator, warm brief sincere closing."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==27
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-son-in-law-mortgage-gemini-voices
+          path: shorter_audio/
+          retention-days: 7
