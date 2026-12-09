@@ -1,0 +1,77 @@
+name: Ru story - grandmother landlord
+on:
+  push:
+    paths: ['.github/workflows/ru-grandmother-landlord-20261209.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"rude\",\"할머니, 여기서 이러시면 영업에 방해돼요. 저쪽으로 가세요!\"],[\"n\",\"허름한 점퍼에 낡은 운동화를 신은 일흔다섯 살 할머니가 식당 앞 의자에 앉아 있었습니다.\"],[\"old_soft\",\"다리가 좀 아파서 그러는데 잠깐만 쉬었다 가면 안 될까요?\"],[\"rude\",\"손님들이 거지인 줄 알잖아요! 얼른 일어나세요!\"],[\"n\",\"그 모습을 본 옆 가게 젊은 여사장이 달려왔습니다.\"],[\"kind\",\"어르신, 저희 가게로 오세요. 따뜻한 차라도 드릴게요.\"],[\"rude\",\"장사를 해야지, 무슨 봉사활동을 하고 있어?\"],[\"n\",\"며칠 뒤, 건물의 임대차 계약 갱신을 위해 상가 세입자들이 한자리에 모였습니다. 그런데 건물 관리인과 함께 들어온 사람은 며칠 전 그 할머니였습니다.\"],[\"manager\",\"저희 건물 소유주이신 회장님입니다.\"],[\"n\",\"식당 사장의 얼굴이 하얗게 질렸습니다.\"],[\"flatter\",\"아이고, 회장님! 제가 그날은 정신이 없어서 몰라뵀습니다!\"],[\"old_firm\",\"내가 건물주인 줄 알았으면 앉아 있으라고 했겠네요?\"],[\"flatter\",\"아니, 그게 아니라…\"],[\"old_firm\",\"돈 없는 노인은 쫓아내도 되고, 돈 있는 노인은 대접해야 하나요?\"],[\"n\",\"아무도 입을 열지 못했습니다. 할머니는 젊은 여사장을 바라보며 말씀하셨습니다.\"],[\"old_warm\",\"젊은 사장님, 장사가 어렵다고 들었어요. 앞으로 일 년 동안 월세는 절반만 받겠습니다.\"],[\"flatter\",\"회장님, 저희 가게는요?\"],[\"old_firm\",\"사장님은 계약대로 내세요. 장사는 장사고 봉사활동은 따로라면서요?\"],[\"n\",\"식당 사장은 고개를 들지 못했습니다.\"],[\"cta\",\"마음에 남으셨다면 구독과 좋아요 부탁드립니다.\"]]")
+          voices={"rude":"Orus","flatter":"Orus","n":"Charon","old_soft":"Gacrux","old_firm":"Gacrux","old_warm":"Gacrux","kind":"Kore","manager":"Umbriel","cta":"Charon"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the Korean script. Clear natural Korean pronunciation, complete endings, no added words or omitted syllables. Brisk natural pace, no excessive pauses. "+({"rude":"Korean male restaurant owner age 48, impatient, contemptuous, dismissive, rude everyday speech, sharply raised voice without theatrical screaming.","flatter":"Same Korean male restaurant owner age 48, embarrassed, ingratiating and nervous, suddenly deferential, awkward natural Korean conversation.","n":"Korean male narrator, clear brisk natural retrospective storytelling, restrained emotion, no long pauses.","old_soft":"Korean woman age 75, modest elderly voice, physically tired, polite gentle request, clear articulation, no excessive pauses.","old_firm":"Same Korean woman age 75, calm dignified and incisive, quietly authoritative, restrained disappointment, pointed emphasis, complete endings.","old_warm":"Same Korean woman age 75, warm gentle dignified sincerity, clear conversational speech.","kind":"Korean woman age 35, friendly shop owner, genuine concern, warm welcoming natural conversational delivery.","manager":"Korean man age 58, professional building manager, brief respectful formal introduction, natural delivery.","cta":"Same male narrator, brief warm sincere closing, complete sentence."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==20
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-grandmother-landlord-gemini-voices
+          path: shorter_audio/
+          retention-days: 7
