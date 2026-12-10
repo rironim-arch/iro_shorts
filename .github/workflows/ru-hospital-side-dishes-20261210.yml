@@ -1,0 +1,77 @@
+name: Ru story - Hospital side dishes
+on:
+  push:
+    paths: ['.github/workflows/ru-hospital-side-dishes-20261210.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"h\",\"여보, 수술 언제 끝나? 집에 반찬이 하나도 없잖아.\"],[\"w\",\"나 내일 수술이야. 너무 무섭고 아파.\"],[\"h\",\"그럼 장모님한테 반찬 좀 해달라고 해.\"],[\"n\",\"그때 병실에 들어온 친정어머니가 말했습니다.\"],[\"m\",\"김 서방, 자네 어디 아픈가?\"],[\"h\",\"아니요. 저는 멀쩡한데요?\"],[\"m\",\"손이 없어? 발이 없어?\"],[\"h\",\"저도 직장 다니느라 힘들잖아요!\"],[\"m\",\"내 딸도 직장 다녀! 퇴근하면 자네 밥 차리고 애 키우잖아!\"],[\"h\",\"밥 좀 챙겨달라는 게 그렇게 잘못이에요?\"],[\"m\",\"작년에 자네 입원했을 때 내 딸이 일주일 내내 간병한 건 잊었나?\"],[\"m\",\"오늘부터 내 딸은 내가 챙길 테니까 자네 밥은 자네가 알아서 해!\"],[\"cta\",\"마음에 남으셨다면 구독과 좋아요 부탁드립니다.\"]]")
+          voices={"h":"Orus","m":"Gacrux","w":"Kore","n":"Charon","cta":"Charon"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the Korean script. Clear natural Korean pronunciation, complete endings, no added words or omitted syllables. Brisk natural pace, no excessive pauses. "+({"h":"Korean man age 39, selfish and entitled husband, irritated everyday speech, increasingly defensive, natural brisk delivery, never melodramatic.","m":"Korean mother age 63, initially controlled and pointed, increasingly angry and fiercely protective of her daughter, realistic sharp emphatic conversational delivery.","w":"Korean wife age 37 in a hospital bed, worried about surgery, tired and quietly hurt, clear natural articulation, not drawn out.","n":"Korean male narrator, brisk clear natural storytelling with restrained emotion, no long pauses.","cta":"Same male narrator, brief sincere closing."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==13
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-hospital-side-dishes-20261210-voices
+          path: shorter_audio/
+          retention-days: 7
