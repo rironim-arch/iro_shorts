@@ -1,0 +1,77 @@
+name: Ru story - kind mother-in-law
+on:
+  push:
+    paths: ['.github/workflows/ru-kind-mother-in-law-20261212.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"w\",\"어머니, 저 이제 어머니 며느리 아니에요. 이렇게 찾아오지 않으셔도 돼요.\"],[\"m\",\"내 아들이 바람피워서 네 인생을 이렇게 만들어 놨는데, 내가 어떻게 모른 척하니.\"],[\"w\",\"괜찮아요. 제가 열심히 일해서 아이들 키울게요.\"],[\"m\",\"이거 받아라.\"],[\"w\",\"어머니, 이게 무슨 돈이에요?\"],[\"m\",\"내가 노후에 쓰려고 모아둔 돈이야. 삼천만 원 들어 있다.\"],[\"w\",\"안 돼요! 어머니는 앞으로 어떻게 사시려고요!\"],[\"m\",\"나는 연금도 나오고 살 집도 있잖니. 애들 먹이고 공부시키려면 돈 많이 들 거야.\"],[\"w\",\"어머니… 저한테 왜 이렇게까지 하세요?\"],[\"m\",\"내 아들이 잘못한 거지, 네가 잘못한 게 아니잖아.\"],[\"w\",\"어머니…\"],[\"m\",\"며느리 노릇은 이제 안 해도 돼. 대신 힘든 일 있으면 친정엄마한테 전화하듯 나한테 전화해. 알았지?\"],[\"cta\",\"마음에 남으셨다면 구독과 좋아요 부탁드립니다.\"]]")
+          voices={"w":"Kore","m":"Gacrux","cta":"Charon"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the Korean script. Clear natural Korean pronunciation, complete endings, no added words or omitted syllables. Brisk natural conversational pace, no excessive pauses. "+({"w":"Korean woman aged 38, divorced mother, restrained sorrow and surprise, gradually moved to tears, natural intimate conversation, no theatrical sobbing.","m":"Korean woman aged 68, compassionate mother-in-law, low warm voice, quietly firm and sincere, no melodramatic crying, natural brisk speech.","cta":"Warm concise Korean male closing."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==13
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-kind-mother-in-law-20261212-voices
+          path: shorter_audio/
+          retention-days: 7
