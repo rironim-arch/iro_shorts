@@ -1,0 +1,77 @@
+name: Ru story - Birthday banquet
+on:
+  push:
+    paths: ['.github/workflows/ru-birthday-banquet-20261211.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"m\",\"며느리가 시어머니 환갑에 백만 원도 못 내니?\"],[\"w\",\"어머니, 저희 이번 달 대출금 때문에 빠듯해요.\"],[\"s\",\"언니, 일 년에 한 번인데 너무 계산적인 거 아니야?\"],[\"w\",\"아가씨는 얼마 내는데요?\"],[\"s\",\"나는 애들 키우느라 돈 없어.\"],[\"m\",\"우리 딸은 형편이 어렵잖니!\"],[\"w\",\"지난주에 아가씨한테 명품 가방 사주셨잖아요?\"],[\"m\",\"내 돈으로 내 딸 사주는데 네 허락까지 받아야 하니?\"],[\"w\",\"그 가방 사신 돈, 저희가 매달 보내드린 생활비잖아요.\"],[\"s\",\"언니, 준 돈 가지고 생색내는 거야?\"],[\"h\",\"야! 그 돈 마련하느라 내 아내가 주말에도 일하는 거 알아?\"],[\"m\",\"너 지금 엄마한테 소리 지르는 거니?\"],[\"h\",\"엄마 딸은 귀하고 내 아내는 돈 벌어오는 기계야? 다음 달부터 생활비 없어!\"]]")
+          voices={"m":"Gacrux","w":"Kore","s":"Sulafat","h":"Orus"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the Korean script. Clear natural Korean pronunciation, complete endings, no added words or omitted syllables. Brisk natural conversational pace, no excessive pauses. Act this dialogue, do not narrate. "+({"m":"Korean woman age 60, arrogant demanding mother-in-law, sharp and indignant natural conversation.","w":"Korean woman age 37, initially polite, increasingly hurt and pointed, realistic emotional dialogue.","s":"Korean woman age 34, smug and entitled sister-in-law, dismissive and defensive.","h":"Korean man age 40, protective husband, angry but intelligible and controlled, emphatic realistic acting."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==13
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-birthday-banquet-20261211-voices
+          path: shorter_audio/
+          retention-days: 7
