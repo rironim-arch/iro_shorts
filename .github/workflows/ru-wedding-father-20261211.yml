@@ -1,0 +1,77 @@
+name: Ru story - Wedding father
+on:
+  push:
+    paths: ['.github/workflows/ru-wedding-father-20261211.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"f\",\"내가 친아버지인데 혼주석에도 못 앉는다는 게 말이 돼?\"],[\"m\",\"이십 년 동안 양육비 한 푼 안 준 사람이 무슨 아버지야?\"],[\"f\",\"부모 자식 사이에 돈이 그렇게 중요해?\"],[\"d\",\"아저씨, 저 기억하세요?\"],[\"f\",\"아저씨라니! 내가 네 아빠잖아!\"],[\"d\",\"저 중학교 입학할 때 전화했었죠? 교복 살 돈이 없다고.\"],[\"f\",\"그때는 나도 사정이 있었어.\"],[\"d\",\"그때 저한테 그러셨잖아요. 다시는 전화하지 말라고.\"],[\"f\",\"그래도 넌 내 핏줄이야!\"],[\"d\",\"오늘 제 손을 잡고 입장하는 분은 새아빠예요.\"],[\"f\",\"뭐라고?\"],[\"d\",\"저를 낳아준 건 아저씨지만, 저를 딸로 키워준 건 그분이니까요. 돌아가세요.\"]]")
+          voices={"f":"Algenib","m":"Gacrux","d":"Kore"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the Korean script. Clear natural Korean pronunciation, complete endings, no added words or omitted syllables. Brisk natural conversational pace, no excessive pauses. Act this dialogue, do not narrate. "+({"f":"Korean man age 56, entitled absent father, confrontational and defensive, later shocked, realistic quick conversational acting.","m":"Korean woman age 54, furious protective mother, restrained but sharp real conversation.","d":"Korean bride age 28, hurt and determined, addressing estranged father, voice slightly trembling but firm, natural emotional dialogue."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(8)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==12
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-wedding-father-20261211-voices
+          path: shorter_audio/
+          retention-days: 7
