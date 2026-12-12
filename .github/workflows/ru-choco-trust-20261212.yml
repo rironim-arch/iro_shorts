@@ -1,0 +1,77 @@
+name: Ru story - Choco learns to trust
+on:
+  push:
+    paths: ['.github/workflows/ru-choco-trust-20261212.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"w\",\"여보, 초코는 왜 나만 보면 당신 뒤로 숨는 거야? 내가 그렇게 싫은가?\"],[\"h\",\"전처가 키우던 녀석이라 그런가 봐. 조금만 기다려줘.\"],[\"n\",\"재혼한 지 육 개월이 지났지만 초코는 아내가 주는 간식조차 먹지 않았습니다.\"],[\"n\",\"그러던 어느 날 남편이 출장을 떠났습니다. 새벽에 물을 마시러 나온 아내는 세탁실 구석에서 남편의 낡은 옷을 물고 떨고 있는 초코를 발견했습니다.\"],[\"w\",\"초코야, 거기서 뭐 해? 이리 와.\"],[\"n\",\"아내가 손을 내밀자 초코는 소변까지 지리며 몸을 움츠렸습니다. 놀란 아내는 남편에게 전화를 걸었습니다.\"],[\"w\",\"여보, 혹시 초코가 학대받은 적 있어?\"],[\"h\",\"전처가 화가 날 때마다 초코를 세탁실에 가두곤 했어. 때린 적도 있었고… 내가 뒤늦게 알았어.\"],[\"n\",\"전화를 끊은 아내는 한참 동안 초코를 바라봤습니다.\"],[\"w\",\"그동안 내가 싫었던 게 아니었구나. 무서웠던 거구나…\"],[\"n\",\"그날부터 아내는 세탁실 문을 항상 열어두었습니다. 억지로 안지도, 만지지도 않았습니다. 그저 초코가 다가올 때까지 기다려주었습니다.\"],[\"n\",\"그렇게 석 달이 지난 어느 날, 아내가 독감에 걸려 소파에 누워 있었습니다. 그런데 초코가 조심스럽게 다가와 아내의 손등을 핥기 시작했습니다.\"],[\"w\",\"초코야… 엄마 걱정돼서 온 거야?\"],[\"n\",\"초코는 처음으로 아내의 품에 얼굴을 묻었습니다. 퇴근한 남편은 그 모습을 보고 놀랐습니다.\"],[\"h\",\"여보, 초코가 드디어 당신한테 마음을 열었나 봐.\"],[\"n\",\"눈물을 흘리던 아내는 초코의 등을 가만히 쓰다듬었습니다.\"],[\"w\",\"초코야, 엄마가 너무 늦게 와서 미안해.\"],[\"n\",\"그날 밤, 초코는 남편이 아닌 아내의 곁에서 잠들었습니다. 그리고 아내는 초코가 잠들 때까지 작은 목소리로 속삭였습니다.\"],[\"w\",\"이제는 누구 눈치도 보지 마. 여기가 네 집이고, 우리가 네 가족이야. 평생 그래도 돼.\"],[\"cta\",\"마음에 남으셨다면 구독과 좋아요 부탁드립니다.\"]]")
+          voices={"w":"Kore","h":"Orus","n":"Charon","cta":"Charon"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the Korean script. Clear natural Korean pronunciation, complete endings, no added words or omitted syllables. "+({"w":"Korean woman age 40, intimate natural emotional acting, initially puzzled, then compassionate, final words very gentle and tender without theatrical crying, clear complete endings.","h":"Korean man age 43, natural conversational acting, initially reassuring, later regretful, finally warmly surprised.","n":"Warm mature Korean male storyteller, restrained emotion, natural brisk pacing, clear pronunciation, no prolonged pauses.","cta":"Warm brief sincere Korean male closing."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(2)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==20
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-choco-trust-20261212-voices
+          path: shorter_audio/
+          retention-days: 7
