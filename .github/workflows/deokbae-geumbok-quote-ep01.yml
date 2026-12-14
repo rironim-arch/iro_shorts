@@ -1,0 +1,70 @@
+name: Deokbae Geumbok quote EP01
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/deokbae-geumbok-quote-ep01.yml'
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Generate and speed up Korean dialogue
+        run: |
+          python -u - <<'PY'
+          import os,json,base64,urllib.request,urllib.error,wave,time,pathlib,subprocess
+          out=pathlib.Path('deokbae_geumbok_ep01');out.mkdir(exist_ok=True)
+          key=os.environ['GEMINI_API_KEY']
+          if not key: raise SystemExit('Missing GEMINI_API_KEY secret')
+          lines=[('금복이','Puck','덕배야, 왜 사람들은 모두에게 사랑받으려고 애쓰는 걸까?','Bright, curious, youthful and playful'),('덕배','Algenib','우리도 좋아하는 사람한테만 꼬리를 흔들잖아.','Low, calm, matter-of-fact, warm underneath'),('덕배','Algenib','널 싫어하는 사람까지 붙잡고 살지 마.','Low, sincere, gently firm'),('덕배','Algenib','너를 사랑하는 사람에게 마음을 쓰는 것만으로도, 인생은 충분히 바쁘니까.','Low, warm, reflective')]
+          records=[]
+          for i,(role,voice,script,style) in enumerate(lines,1):
+            raw=out/f'raw_{i:02d}.wav'; dest=out/f'{i:02d}.wav'
+            for attempt in range(3):
+              try:
+                payload={'contents':[{'parts':[{'text':f'Read exactly the following Korean dialogue, with natural Korean pronunciation and no extra words. Acting style: {style}. Dialogue: {script}'}]}],'generationConfig':{'responseModalities':['AUDIO'],'speechConfig':{'voiceConfig':{'prebuiltVoiceConfig':{'voiceName':voice}}}}}
+                req=urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json','x-goog-api-key':key})
+                try:
+                  with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                  data=base64.b64decode(next(p['inlineData']['data'] for c in r['candidates'] for p in c['content']['parts'] if 'inlineData' in p));model='gemini-2.5-flash-preview-tts'
+                except urllib.error.HTTPError as e:
+                  if e.code not in (404,410):raise
+                  payload={'model':'gemini-3.8-flash-tts','input':[{'type':'user_input','content':[{'type':'text','text':script,'annotations':[{'type':'speech_metadata','style':style+' Natural Korean. Read exactly the supplied text.'}]}]}],'response_format':{'type':'audio'},'generation_config':{'speech_config':[{'voice':voice}]}}
+                  req=urllib.request.Request('https://generativelanguage.googleapis.com/v1beta/interactions',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json','x-goog-api-key':key})
+                  with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                  data=base64.b64decode(next(c['data'] for s in r['steps'] for c in s.get('content',[]) if c.get('type')=='audio' and c.get('data')));model='gemini-3.8-flash-tts'
+                if data[:4]==b'RIFF':raw.write_bytes(data)
+                else:
+                  with wave.open(str(raw),'wb') as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                subprocess.run(['ffmpeg','-loglevel','error','-y','-i',str(raw),'-af','atempo=1.25','-ar','24000','-ac','1',str(dest)],check=True)
+                with wave.open(str(dest)) as w: duration=w.getnframes()/w.getframerate()
+                if duration<0.4:raise RuntimeError('Audio too short')
+                records.append(dict(role=role,voice=voice,text=script,model=model,file=dest.name,duration=duration,speed=1.25))
+                print('OK',i,model,round(duration,2),flush=True);break
+              except Exception as e:
+                print('ERROR',i,attempt+1,str(e).replace(key,'[redacted]')[:200],flush=True)
+                if attempt==2:raise
+                time.sleep(65 if isinstance(e,urllib.error.HTTPError) and e.code==429 else 4)
+            time.sleep(3)
+          t=0; combined=out/'dialogue.wav'; silence=b'\0\0'*6000
+          with wave.open(str(combined),'wb') as w:
+            w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000)
+            for row in records:
+              row['start']=t
+              with wave.open(str(out/row['file'])) as s:w.writeframes(s.readframes(s.getnframes()))
+              t+=row['duration'];row['end']=t;w.writeframes(silence);t+=0.25
+          (out/'manifest.json').write_text(json.dumps(records,ensure_ascii=False,indent=2),encoding='utf-8')
+          print('TOTAL',round(t,2),flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deokbae-geumbok-ep01-tts
+          path: deokbae_geumbok_ep01/
+          retention-days: 7
