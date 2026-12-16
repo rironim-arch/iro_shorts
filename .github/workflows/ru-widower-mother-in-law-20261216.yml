@@ -1,0 +1,77 @@
+name: Ru story - Widower and mother in law
+on:
+  push:
+    paths: ['.github/workflows/ru-widower-mother-in-law-20261216.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"m\",\"김 서방, 나 이제 요양원에 들어갈까 해.\"],[\"h\",\"장모님, 갑자기 그게 무슨 말씀이세요?\"],[\"m\",\"내 딸도 죽고 없는데 언제까지 자네한테 짐이 될 수는 없잖아. 자네도 새 사람 만나야지.\"],[\"h\",\"장모님은 제가 장모님을 모시고 산다고 생각하세요?\"],[\"m\",\"그럼 아니야?\"],[\"h\",\"지영이 보내고 제가 매일 술만 마실 때, 밥 차려주고 출근하라고 깨워주신 분이 누구예요?\"],[\"m\",\"그거야 자네까지 잘못될까 봐…\"],[\"h\",\"저는 아내를 잃었지만 장모님은 딸을 잃으셨잖아요. 그런데 저부터 챙기셨잖아요.\"],[\"m\",\"김 서방…\"],[\"h\",\"장모님, 우리 지영이한테 나중에 혼나지 말고 서로 잘 챙기면서 오래 살아요.\"],[\"m\",\"그래… 김 서방, 저녁은 뭐 먹고 싶니?\"],[\"h\",\"장모님, 오늘은 제가 맛있는 거 차려드릴게요.\"],[\"cta\",\"마음에 남으셨다면 구독과 좋아요 부탁드립니다.\"]]")
+          voices={"m":"Gacrux","h":"Orus","cta":"Charon"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          for i,(role,script) in enumerate(lines,1):
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the Korean script. Clear natural Korean pronunciation, complete endings, no added words or omitted syllables. Brisk natural conversational pace, no excessive pauses. "+({"m":"Korean woman age 73, gentle mature voice, quiet sadness then affectionate relief, natural conversation, no melodramatic sobbing.","h":"Korean widower age 46, warm and sincere, initially startled then emotionally firm and tender, clear conversational delivery.","cta":"Warm concise male closing."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                records.append({"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur})
+                print("OK",i,dur,flush=True)
+                break
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:records.append({"error":str(e),"text":script})
+                time.sleep(65*(retry+1))
+            time.sleep(2)
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==13
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-widower-mother-in-law-20261216-voices
+          path: shorter_audio/
+          retention-days: 7
