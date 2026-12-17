@@ -1,0 +1,80 @@
+name: Ru story - wedding mother respect
+on:
+  push:
+    paths: ['.github/workflows/ru-wedding-mother-respect-20261217.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"m\",\"얘야, 네 엄마 청소 일 하는 거 하객들한테 절대 말하지 마라.\"],[\"b\",\"어머니, 그게 왜요?\"],[\"m\",\"오늘 우리 남편 회사 사람들도 많이 오는데, 굳이 창피한 얘기 할 필요 없잖니.\"],[\"w\",\"사부인, 걱정 마세요. 제가 조용히 있다가 가겠습니다.\"],[\"b\",\"엄마가 왜 눈치를 봐! 엄마가 뭘 잘못했다고!\"],[\"n\",\"뒤에서 이 이야기를 모두 들은 신랑은 결혼식 도중 마이크를 잡았습니다.\"],[\"g\",\"오늘 제가 꼭 감사 인사를 드리고 싶은 분이 계십니다. 바로 저희 장모님입니다.\"],[\"m\",\"쟤가 갑자기 왜 저래?\"],[\"g\",\"평생 자신보다 딸을 먼저 생각하시고, 이렇게 따뜻하고 좋은 사람으로 키워주셔서 정말 감사합니다.\"],[\"n\",\"신랑은 장모님 앞으로 걸어가 큰절을 올렸습니다.\"],[\"g\",\"장모님, 저는 장모님이 정말 자랑스럽습니다. 앞으로 제가 잘하겠습니다.\"],[\"w\",\"고맙네, 김 서방… 우리 딸 잘 부탁하네.\"],[\"n\",\"하객들의 박수가 쏟아졌고, 시어머니는 고개를 숙였습니다.\"],[\"n\",\"마음에 남으셨다면 구독과 좋아요 부탁드립니다.\"]]")
+          voices={"m":"Sulafat","b":"Kore","w":"Gacrux","g":"Orus","n":"Charon"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          from concurrent.futures import ThreadPoolExecutor
+          def generate(item):
+            i,(role,script)=item
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the Korean script. Clear natural Korean pronunciation, complete endings, no added words or omitted syllables. Brisk natural conversational pace, no excessive pauses. "+({"m":"Korean woman age 58, socially pretentious, quietly condescending, later embarrassed, realistic dialogue.","b":"Korean bride age 30, shocked and protective, natural Korean emotional dialogue.","w":"Korean woman age 59, modest but dignified, soft and sincere, restrained emotions.","g":"Korean groom age 32, sincere and warm, clear public speech with emotion, not exaggerated.","n":"Warm mature Korean storyteller, brisk but clear, natural pauses."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                record={"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur}
+                print("OK",i,dur,flush=True)
+                return record
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:return {"error":str(e),"text":script}
+                time.sleep(10*(retry+1))
+          with ThreadPoolExecutor(max_workers=3) as pool:
+            records=list(pool.map(generate,enumerate(lines,1)))
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==14
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-wedding-mother-respect-20261217-voices
+          path: shorter_audio/
+          retention-days: 7
