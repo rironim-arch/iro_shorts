@@ -1,0 +1,88 @@
+name: Ru story - retirement family
+on:
+  push:
+    paths: ['.github/workflows/ru-retirement-family-20261217.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Generate Gemini TTS segments
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,wave,time,pathlib
+          lines=json.loads("[[\"w\",\"여보, 당신 퇴직금 2억 나오면 아들한테 1억, 딸한테 5천 주기로 했어.\"],[\"h\",\"뭐? 나한테 상의도 없이?\"],[\"w\",\"아들 아파트 잔금도 치러야 하고 딸도 대출 갚아야 한대.\"],[\"h\",\"그럼 우리 노후는?\"],[\"w\",\"당신 아직 건강하잖아. 경비 일이라도 하면 되지!\"],[\"h\",\"내가 35년을 일하고도 또 일해야 한다고?\"],[\"w\",\"부모가 돼서 자식들한테 그 정도도 못 해줘?\"],[\"n\",\"그때 마침 아들이 집으로 찾아왔습니다.\"],[\"s\",\"아버지, 퇴직금은 언제 들어와요? 저 계약금까지 걸었는데.\"],[\"h\",\"내가 너한테 돈 준다고 했냐?\"],[\"s\",\"엄마가 준다고 했잖아요! 이제 와서 안 주면 어떡해요?\"],[\"h\",\"너희 엄마가 약속했으니 너희 엄마한테 받아!\"],[\"w\",\"당신 정말 이렇게까지 할 거야?\"],[\"h\",\"너네들은 내 퇴직을 축하하는 게 아니라 내 퇴직금을 기다리고 있었구나.\"],[\"h\",\"35년 동안 내 옷 하나 제대로 못 사 입고, 아파도 약 먹어가며 출근했어. 너네들 부족한 거 없이 살게 해주려고!\"],[\"w\",\"여보…\"],[\"h\",\"그런데 너네들 중에 단 한 명이라도 나한테 그동안 고생했다고 말해준 사람이 있냐?\"],[\"n\",\"아내와 아들은 아무 말도 하지 못했습니다.\"],[\"h\",\"퇴직금은 한 푼도 못 준다. 평생 너네들 아버지로, 남편으로 살았으면 됐지. 이제 남은 인생은 나를 위해 좀 살아보련다.\"],[\"n\",\"부모에게도 자신의 인생을 살아갈 권리가 있습니다.\"],[\"n\",\"마음에 남으셨다면 구독과 좋아요 부탁드립니다.\"]]")
+          voices={"w":"Kore","h":"Algenib","s":"Orus","n":"Charon"}
+          out=pathlib.Path("shorter_audio");out.mkdir(exist_ok=True)
+          records=[]
+          from concurrent.futures import ThreadPoolExecutor
+          import threading
+          lock=threading.Lock()
+          last=[0.0]
+          def throttle():
+            with lock:
+              time.sleep(max(0,6.2-(time.monotonic()-last[0])))
+              last[0]=time.monotonic()
+          def generate(item):
+            i,(role,script)=item
+            payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the Korean script. Clear natural Korean pronunciation, complete endings, no added words or omitted syllables. Brisk natural conversational pace, no excessive pauses. "+({"w":"Korean woman age 60, matter-of-fact and dismissive initially, angry then ashamed, conversational natural acting.","h":"Korean man age 61, retired factory employee, distinct grounded mature voice, incredulity then hurt, controlled anger and firm resolve, natural Korean conversational acting, not shouting throughout.","s":"Korean man age 34, impatient entitled son, casual but disrespectful, natural Korean acting.","n":"Mature Korean male storyteller, concise and gentle, no long pauses."}[role])}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":voices[role]}]}}
+            for retry in range(3):
+              try:
+                throttle()
+                req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]})
+                with urllib.request.urlopen(req,timeout=60) as resp:r=json.load(resp)
+                aud=[c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+                if not aud:raise RuntimeError("no audio")
+                data=base64.b64decode(aud[-1]["data"]);p=out/f"{i:02d}.wav"
+                if data[:4]==b"RIFF":p.write_bytes(data)
+                else:
+                  with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
+                with wave.open(str(p)) as w:dur=w.getnframes()/w.getframerate()
+                record={"file":p.name,"role":role,"voice":voices[role],"text":script,"duration":dur}
+                print("OK",i,dur,flush=True)
+                return record
+              except Exception as e:
+                print("FAIL",i,retry,str(e)[:150],flush=True)
+                if retry==2:return {"error":str(e),"text":script}
+                time.sleep(65*(retry+1))
+          with ThreadPoolExecutor(max_workers=2) as pool:
+            records=list(pool.map(generate,enumerate(lines,1)))
+          (out/"manifest.json").write_text(json.dumps(records,ensure_ascii=False,indent=2))
+          if any("error" in r for r in records):raise SystemExit(1)
+          PY
+      - name: Install Korean ASR
+        run: pip install --quiet faster-whisper scipy
+      - name: Verify actual speech timings
+        run: |
+          python - <<'PY'
+          import json,pathlib,wave,numpy as np
+          from scipy.signal import resample_poly
+          from faster_whisper import WhisperModel
+          root=pathlib.Path("shorter_audio")
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          result=[]
+          for p in sorted(root.glob("*.wav")):
+            with wave.open(str(p),'rb') as w:
+              sr=w.getframerate(); audio=np.frombuffer(w.readframes(w.getnframes()),dtype=np.int16).astype(np.float32)/32768
+            audio=resample_poly(audio,16000,sr).astype(np.float32) if sr!=16000 else audio
+            segs,info=model.transcribe(audio,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+            words=[];texts=[]
+            for s in segs:
+              texts.append(s.text)
+              words.extend({"start":w.start,"end":w.end,"word":w.word,"probability":w.probability} for w in s.words or [])
+            result.append({"file":p.name,"words":words,"text":"".join(texts),"duration":info.duration})
+            print(p.name,"".join(texts),flush=True)
+          assert len(result)==21
+          (root/"asr.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-retirement-family-20261217-voices
+          path: shorter_audio/
+          retention-days: 7
