@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       generate_sample:
-        description: 'Generate one paid 8-second test clip'
+        description: 'Generate one paid 5-second test clip'
         type: boolean
         default: false
 permissions:
@@ -17,7 +17,7 @@ jobs:
     env:
       XAI_API_KEY: ${{ secrets.XAI_API_KEY || secrets.GROK_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      GENERATE_SAMPLE: ${{ inputs.generate_sample || false }}
+      GENERATE_SAMPLE: ${{ github.event_name == 'push' || inputs.generate_sample }}
     steps:
       - name: Check credentials without revealing keys or generating paid media
         run: |
@@ -57,7 +57,7 @@ jobs:
               with wave.open(str(out/"gemini.wav"),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
           headers={"Authorization":"Bearer "+os.environ["XAI_API_KEY"],"Content-Type":"application/json"}
           prompt="Vertical realistic Korean mini drama, continuous medium close-up of an angry 48-year-old Korean husband wearing a charcoal jacket entering a consultation room, expressive eyebrows, clenched jaw, pointing at someone offscreen, naturally says exactly in Korean: "+script+" No additional dialogue, no subtitles, no text. Natural motion and realistic lighting. Hold expression after speaking."
-          r=api("https://api.grok.com/v1/videos/generations",headers,{"model":"grok-imagine-video-1.5-lite","prompt":prompt,"duration":8,"aspect_ratio":"9:16","resolution":"720p","generate_audio":True})
+          r=api("https://api.grok.com/v1/videos/generations",headers,{"model":"grok-imagine-video-1.5-lite","prompt":prompt,"duration":5,"aspect_ratio":"9:16","resolution":"720p","generate_audio":True})
           rid=r["request_id"]
           (out/"request_id.txt").write_text(rid)
           for i in range(90):
