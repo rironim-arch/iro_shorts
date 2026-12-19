@@ -1,0 +1,155 @@
+name: Ru story - inlaw respect 20261220
+on:
+  push:
+    paths: ['.github/workflows/ru-inlaw-respect-20261220.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Install render tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
+          pip install --quiet pillow numpy scipy faster-whisper
+      - name: Generate, align and render
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,time,wave,pathlib,subprocess,math,re
+          from concurrent.futures import ThreadPoolExecutor
+          import numpy as np
+          from PIL import Image,ImageOps
+          from faster_whisper import WhisperModel
+          from difflib import SequenceMatcher
+          from scipy.signal import resample_poly
+          R=pathlib.Path("ru_output");R.mkdir(exist_ok=True)
+          lines=[["m",0,"사돈, 딸을 그렇게 키우셨으면 결혼을 시키지 말았어야죠."],["w",1,"무슨 말씀을 그렇게 하세요? 제 딸이 뭘 잘못했는데요?"],["m",2,"맞벌이한다고 집안일도 반씩 하자잖아요. 우리 아들이 무슨 머슴입니까?"],["w",3,"그럼 제 딸은요? 퇴근하면 밥하고 청소하고, 주말엔 시댁까지 가잖아요."],["m",2,"며느리가 그 정도는 해야죠. 우리 집에 시집왔잖아요!"],["w",4,"사돈, 지난달 아드님이 실직했을 때 월세는 누가 냈는지 아세요?"],["m",5,"그건… 우리 아들이 알아서 했겠죠."],["w",4,"제 딸이 냈습니다. 생활비도, 사돈 병원비도 전부요."],["m",5,"뭐라고요? 병원비까지?"],["w",6,"제 딸이 돈 벌고 집안일까지 다 하는 게 당연하다면, 사돈 아들은 대체 뭘 해야 합니까?"],["m",5,"…내가 몰랐습니다. 미안합니다."],["w",7,"저한테 말고 제 딸에게 사과하세요. 귀한 자식은 사돈만 있는 게 아닙니다."],["w",7,"이 이야기가 마음에 남으셨다면 구독과 좋아요 부탁드립니다."]]
+          scenes=["Establishing shot, a stern father-in-law in dark navy cardigan points accusingly across a restaurant table at a dignified mother in beige blazer, both Korean around 60, two-shot.","Medium close shot of the mother in beige, eyebrows raised with restrained indignation, seated at the restaurant.","Close medium of the father in navy cardigan, leaning forward with self-righteous expression, restaurant background.","Mother calmly explains, hand resting on table, controlled frustration, framed from chest upward.","Mother firmly looking directly at father, serious expression and hand open on table, dramatic side angle.","Father looks stunned, lowering his gaze, embarrassed, shoulders slumped, no other people visible.","Powerful close-up of mother looking directly at father with quiet determination, warm side lighting.","Wide emotional closing shot of both at restaurant table, father bowed in apology, mother upright and composed, quiet late afternoon sunlight."]
+          key=os.environ["GEMINI_API_KEY"]
+          def api(payload):
+              for k in range(3):
+                  try:
+                      req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+                      with urllib.request.urlopen(req,timeout=120) as f:return json.load(f)
+                  except Exception as e:
+                      print("API attempt",k,str(e)[:200],flush=True)
+                      if k==2:raise
+                      time.sleep(20*(k+1))
+          def media(r,t):
+              return [c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")==t and c.get("data")][-1]
+          def run(*args):
+              subprocess.run(list(map(str,args)),check=True,stdout=subprocess.DEVNULL)
+          def voice():
+              for i,(role,scene,script) in enumerate(lines):
+                  style="Speak exactly this Korean dialogue, clear natural pronunciation, brisk conversation, no omissions, no extra words. "+("Korean man age 62, initially arrogant, then embarrassed and sincerely apologetic." if role=="m" else "Korean woman age 60, controlled but strong, sincere and dignified. Final subscription line warm and clear.")
+                  r=api({"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":style}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Orus" if role=="m" else "Kore"}]}})
+                  b=base64.b64decode(media(r,"audio")["data"]); p=R/f"raw{i:02}.wav"
+                  if b[:4]==b"RIFF":p.write_bytes(b)
+                  else:
+                      with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(b)
+                  print("Voice",i,flush=True);time.sleep(6.3)
+          def images():
+              ref=None
+              for i,s in enumerate(scenes):
+                  prompt="High-quality cinematic Korean mature-audience webtoon illustration, consistent clean realistic comic linework, warm colors. Vertical full-bleed 9:16, no borders, no text, no lettering, no panels. Same Korean restaurant table and clothing throughout: 62-year-old man with short salt-and-pepper hair, navy cardigan, 60-year-old woman with shoulder-length dark brown hair, beige blazer and cream blouse. Faces upper third, keep central space suitable for subtitles. "+s
+                  inp=[{"type":"text","text":prompt}]
+                  if ref:inp.append({"type":"image","data":ref,"mime_type":"image/jpeg"})
+                  r=api({"model":"gemini-3.1-flash-image","input":inp,"response_format":{"type":"image","mime_type":"image/jpeg","aspect_ratio":"9:16"}})
+                  b=base64.b64decode(media(r,"image")["data"]);p=R/f"scene{i:02}.jpg";p.write_bytes(b)
+                  im=ImageOps.fit(Image.open(p).convert("RGB"),(1080,1920),method=Image.Resampling.LANCZOS);im.save(p,quality=94)
+                  if i==0:ref=base64.b64encode(p.read_bytes()).decode()
+                  print("Scene",i,flush=True)
+          with ThreadPoolExecutor(2) as e:
+              a=e.submit(voice);b=e.submit(images);a.result();b.result()
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          def norm(t):return re.sub(r"[^가-힣0-9a-z]","",t.lower())
+          def srt(t):
+              ms=round(t*1000);return f"{ms//3600000:02}:{ms//60000%60:02}:{ms//1000%60:02},{ms%1000:03}"
+          def ass(t):
+              cs=round(t*100);return f"{cs//360000}:{cs//6000%60:02}:{cs//100%60:02}.{cs%100:02}"
+          def wrap(t):
+              ws=t.split(); out=[];cur=""
+              for w in ws:
+                  if cur and len(cur+" "+w)>12:out.append(cur);cur=w
+                  else:cur=(cur+" "+w).strip()
+              if cur:out.append(cur)
+              return [" ".join(out[k:k+2]) if len(out[k:k+2])==1 else r"\N".join(out[k:k+2]) for k in range(0,len(out),2)]
+          qc=[]; subs=[]; offset=0; clips=[]
+          for i,(role,scene,script) in enumerate(lines):
+              p=R/f"raw{i:02}.wav"
+              with wave.open(str(p)) as w:
+                  sr=w.getframerate(); data=np.frombuffer(w.readframes(w.getnframes()),np.int16).astype(np.float32)/32768
+              mono=resample_poly(data,16000,sr).astype(np.float32) if sr!=16000 else data
+              segs,_=model.transcribe(mono,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+              segs=list(segs);words=[v for s in segs for v in s.words or []]; actual="".join(s.text for s in segs)
+              score=SequenceMatcher(None,norm(script),norm(actual)).ratio()
+              qc.append({"line":i,"expected":script,"recognized":actual,"similarity":score,"voice":"Orus" if role=="m" else "Kore"})
+              if not words:raise RuntimeError("ASR missing line "+str(i))
+              start=max(0,words[0].start-.20);end=min(len(data)/sr,words[-1].end+.25)
+              # Keep complete speech, including potential ASR timing errors; trim only verified near-silence.
+              active=np.where(np.abs(data)>.012)[0]
+              if len(active):start=min(start,max(0,active[0]/sr-.12));end=max(end,min(len(data)/sr,active[-1]/sr+.18))
+              audio=R/f"line{i:02}.wav"
+              run("ffmpeg","-y","-loglevel","error","-ss",f"{start:.3f}","-to",f"{end:.3f}","-i",p,"-af","atempo=1.25,loudnorm=I=-17:TP=-2:LRA=7","-ar","48000","-ac","1",audio)
+              with wave.open(str(audio)) as w:dur=w.getnframes()/w.getframerate()
+              dur=math.ceil(dur*30)/30
+              chunks=wrap(script); weights=[len(norm(c)) for c in chunks];total=sum(weights); cum=0
+              # Use cumulative recognized word lengths to align each caption boundary to spoken words.
+              def boundary(frac):
+                  if frac<=0:return 0
+                  if frac>=1:return dur
+                  target=frac*sum(len(norm(v.word)) for v in words);n=0
+                  for v in words:
+                      n+=len(norm(v.word))
+                      if n>=target:return max(0,min(dur,(v.end-start)/1.25))
+                  return dur
+              for c,weight in zip(chunks,weights):
+                  left=boundary(cum/total);cum+=weight;right=boundary(cum/total)
+                  if right>left:subs.append((offset+left,offset+right,c,i in (0,9,11)))
+              clip=R/f"clip{i:02}.mp4";frames=round(dur*30)
+              vf=f"scale=2160:3840,zoompan=z='min(1.04,1+0.04*on/{max(1,frames)})':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s=1080x1920:fps=30,format=yuv420p"
+              run("ffmpeg","-y","-loglevel","error","-i",R/f"scene{scene:02}.jpg","-i",audio,"-vf",vf,"-af","apad","-t",f"{dur:.6f}","-c:v","libx264","-preset","fast","-crf","20","-c:a","aac","-b:a","160k",clip)
+              clips.append(clip);offset+=dur
+          (R/"quality.json").write_text(json.dumps({"duration":offset,"lines":qc,"manual_visual_and_audio_review_required":True,"low_asr_similarity":[r["line"] for r in qc if r["similarity"]<.78]},ensure_ascii=False,indent=2))
+          (R/"captions.srt").write_text("\n\n".join(f"{i+1}\n{srt(a)} --> {srt(b)}\n{c.replace(chr(92)+'N',chr(10))}" for i,(a,b,c,h) in enumerate(subs)),encoding="utf-8")
+          header="""[Script Info]
+          ScriptType: v4.00+
+          PlayResX: 1080
+          PlayResY: 1920
+          [V4+ Styles]
+          Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+          Style: Default,Noto Sans CJK KR,90,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,6,0,5,48,48,0,1
+          [Events]
+          Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+          """
+          with open(R/"captions.ass","w") as f:
+              f.write(header)
+              for a,b,c,h in subs:
+                  tag=r"{\pos(540,1075)"+(r"\c&H00D7FF&" if h else "")+"}"
+                  f.write(f"Dialogue: 0,{ass(a)},{ass(b)},Default,,0,0,0,,{tag}{c}\n")
+          (R/"concat.txt").write_text("\n".join("file '"+p.name+"'" for p in clips))
+          run("ffmpeg","-y","-loglevel","error","-f","concat","-safe","0","-i",R/"concat.txt","-c","copy",R/"joined.mp4")
+          run("ffmpeg","-y","-loglevel","error","-i",R/"joined.mp4","-vf",f"ass={R/'captions.ass'}","-c:v","libx264","-crf","19","-preset","fast","-c:a","copy",R/"ru_story.mp4")
+          run("ffmpeg","-v","error","-i",R/"ru_story.mp4","-f","null","-")
+          with open(R/"probe.json","w") as f:subprocess.run(["ffprobe","-v","error","-show_format","-show_streams","-of","json",str(R/"ru_story.mp4")],stdout=f,check=True)
+          (R/"story.txt").write_text("사돈이 제 딸을 무시한 날\n\n"+"\n".join(("사돈" if r=="m" else "친정엄마")+": "+s for r,_,s in lines))
+          print("Rendered",offset,flush=True)
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-inlaw-respect-20261220
+          path: |
+            ru_output/ru_story.mp4
+            ru_output/captions.srt
+            ru_output/quality.json
+            ru_output/probe.json
+            ru_output/story.txt
+            ru_output/scene*.jpg
+          retention-days: 7
