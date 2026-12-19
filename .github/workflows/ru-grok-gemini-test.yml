@@ -27,12 +27,14 @@ jobs:
           if not key:
               print("XAI_API_KEY or GROK_API_KEY is not configured.")
               raise SystemExit(1)
-          req=urllib.request.Request("https://api.grok.com/v1/models",headers={"Authorization":"Bearer "+key})
+          req=urllib.request.Request("https://api.x.ai/v1/models",headers={"Authorization":"Bearer "+key})
           try:
               with urllib.request.urlopen(req,timeout=30) as r:
                   print("Grok authentication HTTP",r.status)
           except urllib.error.HTTPError as e:
               print("Grok authentication HTTP",e.code)
+              msg=e.read(2048).decode("utf-8","replace").replace(key,"[redacted]")
+              print("API response:",msg)
               raise SystemExit(1)
           if not os.getenv("GEMINI_API_KEY"):
               print("GEMINI_API_KEY missing.")
@@ -44,11 +46,15 @@ jobs:
         run: |
           mkdir -p out
           python - <<'PY'
-          import os,json,urllib.request,time,base64,wave,pathlib
+          import os,json,urllib.request,urllib.error,time,base64,wave,pathlib
           out=pathlib.Path("out")
           def api(url,headers,payload=None):
               req=urllib.request.Request(url,data=json.dumps(payload).encode() if payload is not None else None,headers=headers)
-              with urllib.request.urlopen(req,timeout=120) as r:return json.load(r)
+              try:
+                  with urllib.request.urlopen(req,timeout=120) as r:return json.load(r)
+              except urllib.error.HTTPError as e:
+                  print("Request failed",e.code,e.read(2048).decode("utf-8","replace").replace(os.environ["XAI_API_KEY"],"[redacted]").replace(os.environ["GEMINI_API_KEY"],"[redacted]"))
+                  raise
           script="당신 마누라랑 바람피우는 놈이지? 내가 드디어 잡았네!"
           gem=api("https://generativelanguage.googleapis.com/v1beta/interactions",{"Content-Type":"application/json","x-goog-api-key":os.environ["GEMINI_API_KEY"]},{"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Korean male actor, age 48, angry and accusing, say exact text naturally, complete endings."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Orus"}]}})
           data=base64.b64decode([c for s in gem.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")][-1]["data"])
@@ -57,11 +63,11 @@ jobs:
               with wave.open(str(out/"gemini.wav"),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(data)
           headers={"Authorization":"Bearer "+os.environ["XAI_API_KEY"],"Content-Type":"application/json"}
           prompt="Vertical realistic Korean mini drama, continuous medium close-up of an angry 48-year-old Korean husband wearing a charcoal jacket entering a consultation room, expressive eyebrows, clenched jaw, pointing at someone offscreen, naturally says exactly in Korean: "+script+" No additional dialogue, no subtitles, no text. Natural motion and realistic lighting. Hold expression after speaking."
-          r=api("https://api.grok.com/v1/videos/generations",headers,{"model":"grok-imagine-video-1.5-lite","prompt":prompt,"duration":5,"aspect_ratio":"9:16","resolution":"720p","generate_audio":True})
+          r=api("https://api.x.ai/v1/videos/generations",headers,{"model":"grok-imagine-video-1.5-lite","prompt":prompt,"duration":5,"aspect_ratio":"9:16","resolution":"720p"})
           rid=r["request_id"]
           (out/"request_id.txt").write_text(rid)
           for i in range(90):
-              r=api("https://api.grok.com/v1/videos/"+rid,headers)
+              r=api("https://api.x.ai/v1/videos/"+rid,headers)
               if r["status"]=="done":break
               if r["status"]=="failed":raise RuntimeError("Grok generation failed")
               time.sleep(5)
