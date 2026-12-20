@@ -1,0 +1,151 @@
+name: Ru story divorce friend Wan 720p
+on:
+  push:
+    paths: ['.github/workflows/ru-divorce-friend-wan720-20261221.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Install render tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
+          pip install --quiet numpy pillow faster-whisper
+      - name: Download existing motion clips and Gemini speech, align and render
+        run: |
+          python - <<'PY'
+          import os,math,re,json,urllib.request,pathlib,subprocess,wave,time
+          from concurrent.futures import ThreadPoolExecutor
+          from difflib import SequenceMatcher
+          import numpy as np
+          from PIL import Image,ImageDraw
+          from faster_whisper import WhisperModel
+          R=pathlib.Path("out");R.mkdir(exist_ok=True)
+          W=pathlib.Path("work");W.mkdir(exist_ok=True)
+          video=["https://v3b.fal.media/files/b/0ab733d9/aqCFK6cRMErdX2g3i6SOA_lnsdodRC.mp4","https://v3b.fal.media/files/b/0ab733da/zqLVdwjSy9KMoI_cbI_My_K6Tzz9EH.mp4","https://v3b.fal.media/files/b/0ab733da/OqyPAUi92BTNlRNRtCV5u_QTP0GzcU.mp4","https://v3b.fal.media/files/b/0ab733da/YISVH9MeGi5fqBTma1Nea_MAToi5kC.mp4","https://v3b.fal.media/files/b/0ab733d9/tNPVgKRCfRyVYYR3X8Mh1_xVHupsi5.mp4","https://v3b.fal.media/files/b/0ab733e1/gt9eb3_6iUIDKYfUi9gpZ_8JkASJgj.mp4","https://v3b.fal.media/files/b/0ab733e4/gwvOSKJ-BDD1KFJEMYN7z_kmi6GbsO.mp4"]
+          audio=["https://v3b.fal.media/files/b/0ab733bb/pioeqbZUBwj6hkmxgUqED_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733bb/8Fwqp3pl6rgSigKAugBfR_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733bb/RXaDwWHBZYvyFXTWpqBO1_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733bb/mEdWfDfkYb8X8gwcHm15u_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733bc/VOydXZ4i5aL-YkcQAGv-l_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733da/0HP1UdxDNk7ACT1-Tz6Ce_az-aC7h4rem24GKX0w7Ww_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733db/R1KXIlAKeWTSEbzN4jLRj_tb4cvznglfrWBEgph0v5F_gemini_tts_output.wav"]
+          groups=[["야! 나 같으면 그런 남편이랑 하루도 못 살아. 그냥 이혼해!","그래도 애들도 있고, 남편이 나쁜 사람은 아니야."],["너 그러다가 평생 후회한다. 혼자 사는 게 백배는 편해!","정말 그럴까?","그럼! 내가 옆에 있잖아. 걱정하지 마."],["그렇게 몇 달 뒤, 여자는 결국 이혼했습니다.","우리 이번 주말에 여행 갈래? 이제 나도 시간이 많아."],["주말에? 나 남편이랑 가족 여행 가는데?","그럼 다음 주는?","야, 나는 가정이 있는 사람이잖아. 너처럼 자유로운 사람이 아니라고."],["너는 혼자 사는 게 백배는 좋다며. 남편이랑 그렇게 행복하면 너는 왜 나한테 이혼하라고 했어?","아니, 네 남편이랑 우리 남편이 같니? 그리고 이혼하라고 했다고 진짜 이혼하는 사람이 어디 있어?"],["뭐라고?","결국 네가 선택한 거잖아. 왜 나한테 그래?","그래. 내 선택이지. 그런데 난 네가 내 인생을 그렇게 가볍게 생각하는 줄 몰랐어."],["조언은 누구나 할 수 있지만, 그 선택의 결과를 살아가는 사람은 결국 자기 자신입니다.","이 이야기가 마음에 남으셨다면 구독과 좋아요 부탁드립니다."]]
+          def run(*args):
+              subprocess.run([str(x) for x in args],check=True,stdout=subprocess.DEVNULL)
+          def fetch(url,p):
+              for n in range(3):
+                  try:
+                      req=urllib.request.Request(url,headers={"User-Agent":"Mozilla/5.0"})
+                      with urllib.request.urlopen(req,timeout=120) as f:p.write_bytes(f.read())
+                      assert p.stat().st_size>1024
+                      return
+                  except Exception:
+                      if n==2:raise
+                      time.sleep(2)
+          def probe(p):
+              return json.loads(subprocess.check_output(["ffprobe","-v","error","-show_format","-show_streams","-of","json",str(p)]))
+          with ThreadPoolExecutor(7) as ex:
+              futures=[ex.submit(fetch,u,W/f"v{i}.mp4") for i,u in enumerate(video)]+[ex.submit(fetch,u,W/f"a{i}.wav") for i,u in enumerate(audio)]
+              for f in futures:f.result()
+          print("All source assets downloaded",flush=True)
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          def norm(s):return re.sub(r"[^가-힣0-9a-z]","",s.lower().replace("백배","백배"))
+          def wrap(s):
+              rows=[];cur=""
+              for w in s.split():
+                  if cur and len(cur+" "+w)>11:rows.append(cur);cur=w
+                  else:cur=(cur+" "+w).strip()
+              if cur:rows.append(cur)
+              return [r"\N".join(rows[j:j+2]) for j in range(0,len(rows),2)]
+          def ass(t):
+              cs=round(t*100);return f"{cs//360000}:{cs//6000%60:02}:{cs//100%60:02}.{cs%100:02}"
+          def srt(t):
+              ms=round(t*1000);return f"{ms//3600000:02}:{ms//60000%60:02}:{ms//1000%60:02},{ms%1000:03}"
+          subs=[];qc=[];offset=0;vids=[];audios=[]
+          for i,g in enumerate(groups):
+              a=W/f"a{i}.wav";v=W/f"v{i}.mp4"
+              ad=float(probe(a)["format"]["duration"]);vd=float(probe(v)["format"]["duration"])
+              # Keep the entire original dialogue even when the model clip is slightly shorter.
+              frames=math.ceil(ad/1.25*30)+1;duration=frames/30
+              segs,_=model.transcribe(str(a),language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+              segs=list(segs);words=[w for s in segs for w in s.words or [] if norm(w.word)]
+              ref=norm(" ".join(g));actual="".join(norm(w.word) for w in words)
+              if not words:raise RuntimeError("Missing recognized speech "+str(i))
+              score=SequenceMatcher(None,ref,actual,autojunk=False).ratio()
+              # Match reference text to observed speech at character level, then use actual word timestamps.
+              times=[]
+              for w in words:
+                  k=len(norm(w.word))
+                  times.extend([w.start+(w.end-w.start)*j/max(1,k) for j in range(k)])
+              sm=SequenceMatcher(None,ref,actual,autojunk=False)
+              known={0:max(0,words[0].start-.05),len(ref):min(ad,words[-1].end+.12)}
+              for block in sm.get_matching_blocks():
+                  for j in range(block.size):
+                      known[block.a+j]=times[block.b+j]
+              keys=sorted(known)
+              def stamp(k):
+                  return float(np.interp(k,keys,[known[x] for x in keys]))
+              chunks=[(chunk,j) for j,line in enumerate(g) for chunk in wrap(line)]
+              cumulative=0;start0=max(0,words[0].start-.08)
+              for k,(c,j) in enumerate(chunks):
+                  left=start0 if k==0 else stamp(cumulative)
+                  cumulative+=len(norm(c.replace(r"\N"," ")))
+                  right=min(ad,words[-1].end+.15) if k==len(chunks)-1 else stamp(cumulative)
+                  left=max(0,min(ad,left));right=max(left,min(ad,right))
+                  if right-left<.12:raise RuntimeError("Subtitle interval too short group "+str(i))
+                  subs.append((offset+left/1.25,offset+right/1.25,c,(i==0 and j==0) or (i==4 and j==1) or (i==5 and j==2)))
+              # Same speed on image motion and audio; clone last frame only if needed to protect last syllables.
+              vo=W/f"render{i}.mp4";ao=W/f"render{i}.wav"
+              vf=f"scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,tpad=stop_mode=clone:stop_duration=2,trim=duration={ad+.08:.6f},setpts=PTS/1.25,fps=30,tpad=stop_mode=clone:stop_duration=0.2"
+              run("ffmpeg","-y","-v","error","-i",v,"-an","-vf",vf,"-frames:v",frames,"-c:v","libx264","-preset","fast","-crf","19","-pix_fmt","yuv420p",vo)
+              run("ffmpeg","-y","-v","error","-i",a,"-af",f"atempo=1.25,loudnorm=I=-17:TP=-2:LRA=7,aresample=48000,apad,atrim=end_sample={frames*1600}","-ac","1","-ar","48000","-c:a","pcm_s16le",ao)
+              vids.append(vo);audios.append(ao)
+              q={"scene":i+1,"audio_seconds":ad,"source_video_seconds":vd,"final_seconds":duration,"audio_over_source_video_seconds":max(0,ad-vd),"asr_similarity":round(score,3),"expected":" ".join(g),"recognized":"".join(s.text for s in segs),"speech_first":round(words[0].start,3),"speech_last":round(words[-1].end,3),"estimated_gap_at_end":round(max(0,ad-words[-1].end),3)}
+              qc.append(q);print("SCENE_QA",json.dumps(q,ensure_ascii=False),flush=True)
+              offset+=duration
+          (W/"concat.txt").write_text("\n".join("file '"+p.name+"'" for p in vids))
+          run("ffmpeg","-y","-v","error","-f","concat","-safe","0","-i",W/"concat.txt","-c","copy",W/"joined.mp4")
+          with wave.open(str(W/"joined.wav"),"wb") as o:
+              o.setnchannels(1);o.setsampwidth(2);o.setframerate(48000)
+              for p in audios:
+                  with wave.open(str(p),"rb") as f:o.writeframes(f.readframes(f.getnframes()))
+          header="""[Script Info]
+          ScriptType: v4.00+
+          PlayResX: 720
+          PlayResY: 1280
+          [V4+ Styles]
+          Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+          Style: Default,Noto Sans CJK KR,62,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,4,0,5,20,20,0,1
+          [Events]
+          Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+          """
+          with open(W/"captions.ass","w",encoding="utf-8") as f:
+              f.write(header)
+              for a,b,c,h in subs:
+                  tag=r"{\pos(360,715)"+(r"\c&H00D7FF&" if h else "")+"}"
+                  f.write(f"Dialogue: 0,{ass(a)},{ass(b)},Default,,0,0,0,,{tag}{c}\n")
+          (R/"captions.srt").write_text("\n\n".join(f"{i+1}\n{srt(a)} --> {srt(b)}\n{c.replace(chr(92)+'N',chr(10))}" for i,(a,b,c,h) in enumerate(subs)),encoding="utf-8")
+          final=R/"ru_divorce_friend_720p.mp4"
+          run("ffmpeg","-y","-v","error","-i",W/"joined.mp4","-i",W/"joined.wav","-map","0:v:0","-map","1:a:0","-vf",f"ass={W/'captions.ass'}","-c:v","libx264","-preset","fast","-crf","19","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart","-shortest",final)
+          run("ffmpeg","-v","error","-i",final,"-f","null","-")
+          p=probe(final);(R/"probe.json").write_text(json.dumps(p,ensure_ascii=False,indent=2))
+          (R/"quality.json").write_text(json.dumps({"duration":offset,"resolution":"720x1280","fps":30,"speed":1.25,"scene_checks":qc,"manual_lip_sync_and_audio_review_required":True,"decode_passed":True},ensure_ascii=False,indent=2))
+          # Sample actual frames from each final scene and make a contact sheet for visual review.
+          thumbs=[];t=0
+          for i,q in enumerate(qc):
+              for frac in (.2,.55,.85):
+                  path=W/f"check{i}_{int(frac*100)}.jpg"
+                  run("ffmpeg","-y","-v","error","-ss",f"{t+q['final_seconds']*frac:.3f}","-i",final,"-frames:v",1,"-vf","scale=180:320",path)
+                  thumbs.append(Image.open(path).convert("RGB"))
+              t+=q["final_seconds"]
+          sheet=Image.new("RGB",(180*3,320*7))
+          for i,im in enumerate(thumbs):sheet.paste(im,((i%3)*180,(i//3)*320))
+          sheet.save(R/"visual_check.jpg",quality=90)
+          print("FINAL_QA",json.dumps({"duration":float(p["format"]["duration"]),"size":final.stat().st_size,"streams":[{"type":s["codec_type"],"width":s.get("width"),"height":s.get("height"),"duration":s.get("duration"),"fps":s.get("r_frame_rate")} for s in p["streams"]],"asr_scores":[q["asr_similarity"] for q in qc]},ensure_ascii=False),flush=True)
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-divorce-friend-720p
+          path: out/
+          retention-days: 7
