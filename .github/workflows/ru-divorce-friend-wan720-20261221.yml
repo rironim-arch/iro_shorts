@@ -14,7 +14,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y ffmpeg fonts-noto-cjk
-          pip install --quiet numpy pillow faster-whisper
+          pip install --quiet numpy pillow openai-whisper
       - name: Download existing motion clips and Gemini speech, align and render
         run: |
           python - <<'PY'
@@ -23,7 +23,9 @@ jobs:
           from difflib import SequenceMatcher
           import numpy as np
           from PIL import Image,ImageDraw
-          from faster_whisper import WhisperModel
+          import whisper, torch
+          from types import SimpleNamespace
+          torch.set_num_threads(4)
           R=pathlib.Path("out");R.mkdir(exist_ok=True)
           W=pathlib.Path("work");W.mkdir(exist_ok=True)
           video=["https://v3b.fal.media/files/b/0ab733d9/aqCFK6cRMErdX2g3i6SOA_lnsdodRC.mp4","https://v3b.fal.media/files/b/0ab733da/zqLVdwjSy9KMoI_cbI_My_K6Tzz9EH.mp4","https://v3b.fal.media/files/b/0ab733da/OqyPAUi92BTNlRNRtCV5u_QTP0GzcU.mp4","https://v3b.fal.media/files/b/0ab733da/YISVH9MeGi5fqBTma1Nea_MAToi5kC.mp4","https://v3b.fal.media/files/b/0ab733d9/tNPVgKRCfRyVYYR3X8Mh1_xVHupsi5.mp4","https://v3b.fal.media/files/b/0ab733e1/gt9eb3_6iUIDKYfUi9gpZ_8JkASJgj.mp4","https://v3b.fal.media/files/b/0ab733e4/gwvOSKJ-BDD1KFJEMYN7z_kmi6GbsO.mp4"]
@@ -47,7 +49,7 @@ jobs:
               futures=[ex.submit(fetch,u,W/f"v{i}.mp4") for i,u in enumerate(video)]+[ex.submit(fetch,u,W/f"a{i}.wav") for i,u in enumerate(audio)]
               for f in futures:f.result()
           print("All source assets downloaded",flush=True)
-          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          model=whisper.load_model("small",device="cpu")
           def norm(s):return re.sub(r"[^가-힣0-9a-z]","",s.lower().replace("백배","백배"))
           def wrap(s):
               rows=[];cur=""
@@ -67,8 +69,8 @@ jobs:
               # Keep the entire original dialogue even when the model clip is slightly shorter.
               frames=math.ceil(ad/1.25*30)+1;duration=frames/30
               pcm=np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",str(a),"-f","f32le","-ac","1","-ar","16000","-"]),dtype=np.float32).copy()
-              segs,_=model.transcribe(pcm,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
-              segs=list(segs);words=[w for s in segs for w in s.words or [] if norm(w.word)]
+              res=model.transcribe(pcm,language="ko",word_timestamps=True,condition_on_previous_text=False,fp16=False,temperature=0)
+              segs=[SimpleNamespace(text=s["text"],words=[SimpleNamespace(**w) for w in s.get("words",[])]) for s in res["segments"]];words=[w for s in segs for w in s.words if norm(w.word)]
               ref=norm(" ".join(g));actual="".join(norm(w.word) for w in words)
               if not words:raise RuntimeError("Missing recognized speech "+str(i))
               score=SequenceMatcher(None,ref,actual,autojunk=False).ratio()
