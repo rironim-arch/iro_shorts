@@ -66,7 +66,8 @@ jobs:
               ad=float(probe(a)["format"]["duration"]);vd=float(probe(v)["format"]["duration"])
               # Keep the entire original dialogue even when the model clip is slightly shorter.
               frames=math.ceil(ad/1.25*30)+1;duration=frames/30
-              segs,_=model.transcribe(str(a),language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+              pcm=np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",str(a),"-f","f32le","-ac","1","-ar","16000","-"]),dtype=np.float32).copy()
+              segs,_=model.transcribe(pcm,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
               segs=list(segs);words=[w for s in segs for w in s.words or [] if norm(w.word)]
               ref=norm(" ".join(g));actual="".join(norm(w.word) for w in words)
               if not words:raise RuntimeError("Missing recognized speech "+str(i))
