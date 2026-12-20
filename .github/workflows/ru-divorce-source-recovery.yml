@@ -1,0 +1,31 @@
+name: Recover existing Wan and Gemini sources (no generation)
+on:
+  push:
+    paths: ['.github/workflows/ru-divorce-source-recovery.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download existing source media
+        run: |
+          python - <<'PY'
+          import urllib.request,pathlib,concurrent.futures
+          video=["https://v3b.fal.media/files/b/0ab733d9/aqCFK6cRMErdX2g3i6SOA_lnsdodRC.mp4","https://v3b.fal.media/files/b/0ab733da/zqLVdwjSy9KMoI_cbI_My_K6Tzz9EH.mp4","https://v3b.fal.media/files/b/0ab733da/OqyPAUi92BTNlRNRtCV5u_QTP0GzcU.mp4","https://v3b.fal.media/files/b/0ab733da/YISVH9MeGi5fqBTma1Nea_MAToi5kC.mp4","https://v3b.fal.media/files/b/0ab733d9/tNPVgKRCfRyVYYR3X8Mh1_xVHupsi5.mp4","https://v3b.fal.media/files/b/0ab733e1/gt9eb3_6iUIDKYfUi9gpZ_8JkASJgj.mp4","https://v3b.fal.media/files/b/0ab733e4/gwvOSKJ-BDD1KFJEMYN7z_kmi6GbsO.mp4"]
+          audio=["https://v3b.fal.media/files/b/0ab733bb/pioeqbZUBwj6hkmxgUqED_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733bb/8Fwqp3pl6rgSigKAugBfR_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733bb/RXaDwWHBZYvyFXTWpqBO1_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733bb/mEdWfDfkYb8X8gwcHm15u_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733bc/VOydXZ4i5aL-YkcQAGv-l_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733da/0HP1UdxDNk7ACT1-Tz6Ce_az-aC7h4rem24GKX0w7Ww_gemini_tts_output.wav","https://v3b.fal.media/files/b/0ab733db/R1KXIlAKeWTSEbzN4jLRj_tb4cvznglfrWBEgph0v5F_gemini_tts_output.wav"]
+          groups=[["야! 나 같으면 그런 남편이랑 하루도 못 살아. 그냥 이혼해!","그래도 애들도 있고, 남편이 나쁜 사람은 아니야."],["너 그러다가 평생 후회한다. 혼자 사는 게 백배는 편해!","정말 그럴까?","그럼! 내가 옆에 있잖아. 걱정하지 마."],["그렇게 몇 달 뒤, 여자는 결국 이혼했습니다.","우리 이번 주말에 여행 갈래? 이제 나도 시간이 많아."],["주말에? 나 남편이랑 가족 여행 가는데?","그럼 다음 주는?","야, 나는 가정이 있는 사람이잖아. 너처럼 자유로운 사람이 아니라고."],["너는 혼자 사는 게 백배는 좋다며. 남편이랑 그렇게 행복하면 너는 왜 나한테 이혼하라고 했어?","아니, 네 남편이랑 우리 남편이 같니? 그리고 이혼하라고 했다고 진짜 이혼하는 사람이 어디 있어?"],["뭐라고?","결국 네가 선택한 거잖아. 왜 나한테 그래?","그래. 내 선택이지. 그런데 난 네가 내 인생을 그렇게 가볍게 생각하는 줄 몰랐어."],["조언은 누구나 할 수 있지만, 그 선택의 결과를 살아가는 사람은 결국 자기 자신입니다.","이 이야기가 마음에 남으셨다면 구독과 좋아요 부탁드립니다."]]
+          out=pathlib.Path('sources');out.mkdir(exist_ok=True)
+          def download(pair):
+              url,p=pair
+              with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=120) as r: p.write_bytes(r.read())
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+              list(pool.map(download,[(u,out/f'v{i}.mp4') for i,u in enumerate(video)]+[(u,out/f'a{i}.wav') for i,u in enumerate(audio)]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: existing-wan-sources
+          path: sources/
+          compression-level: 0
+          retention-days: 7
