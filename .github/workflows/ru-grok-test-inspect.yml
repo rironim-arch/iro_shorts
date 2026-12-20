@@ -1,0 +1,21 @@
+name: Inspect existing Grok test without regeneration
+on:
+  push:
+    paths: ['.github/workflows/ru-grok-test-inspect.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Recover existing test
+        run: |
+          mkdir -p output
+          curl -fLsS 'https://v3b.fal.media/files/b/0ab7349f/lFD3nCHrPYJrV9D5k6yiT_3e45d2baf4864aeeb96815201141969b.mp4' -o output/grok_test.mp4
+          if command -v ffprobe >/dev/null; then ffprobe -v error -show_streams -show_format -of json output/grok_test.mp4 > output/probe.json; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grok-test-inspection
+          path: output/
+          retention-days: 7
