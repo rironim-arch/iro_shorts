@@ -1,0 +1,156 @@
+name: Ru story - jealous husband photo 20261220
+on:
+  push:
+    paths: ['.github/workflows/ru-jealous-husband-photo-20261220.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - name: Install render tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
+          pip install --quiet pillow numpy scipy faster-whisper
+      - name: Generate, align and render
+        run: |
+          python - <<'PY'
+          import os,json,base64,urllib.request,time,wave,pathlib,subprocess,math,re
+          from concurrent.futures import ThreadPoolExecutor
+          import numpy as np
+          from PIL import Image,ImageOps
+          from faster_whisper import WhisperModel
+          from difflib import SequenceMatcher
+          from scipy.signal import resample_poly
+          R=pathlib.Path("ru_output");R.mkdir(exist_ok=True)
+          lines=[["m",0,"내 마누라랑 바람피우는 놈이지? 내가 드디어 잡았네!"],["w",1,"당신 여기까지 따라온 거야?"],["m",2,"내가 한 달 동안 네 뒤를 밟았어. 사진도 찍고 녹음도 다 해놨어!"],["l",3,"일단 진정하시고 앉으시죠."],["m",2,"웃기고 있네! 내가 너희 둘한테 위자료까지 받아낼 거야!"],["l",4,"위자료요? 잘됐네요. 저 이혼 전문 변호사입니다."],["m",5,"뭐? 변호사?"],["w",6,"당신이 내 휴대폰 검사하고 위치 추적하고, 매일 의심하는 거 때문에 이혼 상담받고 있었어."],["m",5,"야! 부부 사이에 그 정도도 못 해?"],["l",4,"그런데 아까 한 달 동안 미행하셨다고요? 녹음까지 하시고요?"],["m",5,"그게 뭐 어때서요?"],["l",7,"지금 하신 말씀도 기록해 두겠습니다."],["m",5,"여보! 내가 바람을 피웠어? 도박을 했어? 대체 내가 뭘 그렇게 잘못했는데!"],["w",8,"당신은 내가 바람피운 증거를 찾느라 이십 년을 보냈지?"],["w",8,"나는 당신과 헤어질 이유를 찾는 데 하루도 필요 없었어. 용기를 내는 데 이십 년이 걸렸을 뿐이야."],["n",9,"아내의 외도를 증명하려던 남자. 결국 자신의 집착만 증명하고 말았습니다."],["n",9,"이 이야기가 마음에 남으셨다면 구독과 좋아요 부탁드립니다."]]
+          scenes=["Opening frame: husband bursts into a small private consultation room, pointing accusingly toward a seated male lawyer; wife startled beside the lawyer. All three faces clearly identifiable. Eye-level dramatic three-shot. No visible signage revealing lawyer's profession yet.","Medium close-up of the wife, stunned and mortified, looking at her husband, lawyer partially visible in background.","Medium close-up of the husband furiously holding up his smartphone, pointing at wife and lawyer offscreen, suspicious and self-righteous.","Medium close-up of the calm lawyer sitting behind a wooden consultation table, one hand gesturing politely toward an empty chair.","Close shot of lawyer calmly explaining, composed professional expression, papers and pen visible on table, no text.","Medium close-up of husband, expression changing from arrogant to shocked and defensive, looking toward the other two.","Medium shot of wife, eyes tired, firm but visibly hurt, confronting her husband, hands clasped on table.","Lawyer makes notes with a pen on a paper, glances up at husband, calm serious expression, husband blurred only by normal depth of field if necessary, keep main subjects sharp.","Emotional medium close-up of wife, resolute and sad, eyes slightly moist but not melodramatic, addressing husband. Husband partly visible at edge with stunned expression.","Final wide shot: wife walks out through the open door, husband sits alone in the consultation room looking down in remorse, lawyer remains seated at side. Quiet dignified ending."]
+          key=os.environ["GEMINI_API_KEY"]
+          def api(payload):
+              for k in range(3):
+                  try:
+                      req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+                      with urllib.request.urlopen(req,timeout=120) as f:return json.load(f)
+                  except Exception as e:
+                      print("API attempt",k,str(e)[:200],flush=True)
+                      if k==2:raise
+                      time.sleep(20*(k+1))
+          def media(r,t):
+              return [c for s in r.get("steps",[]) for c in s.get("content",[]) if c.get("type")==t and c.get("data")][-1]
+          def run(*args):
+              subprocess.run(list(map(str,args)),check=True,stdout=subprocess.DEVNULL)
+          def voice():
+              for i,(role,scene,script) in enumerate(lines):
+                  style="Speak exactly this Korean dialogue, clear natural pronunciation, natural conversational pace, complete endings, no omissions, no extra words. "+{"m":"Korean man 49, impulsively accusatory then shocked and defensive. Expressive, natural dramatic acting without excessive shouting.","w":"Korean woman 47, startled then deeply exhausted, calm and firmly resolute. Natural emotional dialogue, not narration.","l":"Korean male lawyer age 40, professional, steady and calm, polite with restrained emphasis.","n":"Mature Korean male storyteller, warm reflective concise delivery, final call to action clearly spoken."}[role]
+                  r=api({"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":style}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":{"m":"Orus","w":"Kore","l":"Umbriel","n":"Charon"}[role]}]}})
+                  b=base64.b64decode(media(r,"audio")["data"]); p=R/f"raw{i:02}.wav"
+                  if b[:4]==b"RIFF":p.write_bytes(b)
+                  else:
+                      with wave.open(str(p),"wb") as w:w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(b)
+                  print("Voice",i,flush=True);time.sleep(6.3)
+          def images():
+              ref=None
+              for i,s in enumerate(scenes):
+                  prompt="Photorealistic cinematic Korean television drama still, real adult Korean actors, lifelike skin and natural expressions, consistent faces and wardrobe across scenes, not anime or illustration. Vertical 9:16 full-bleed, no borders, no text, no watermarks, no split panels. Same modest consultation room, warm daylight, dark wooden table. Three fixed characters: husband age 49 with short black hair, slightly stocky, charcoal casual jacket over gray shirt; wife age 47 with shoulder-length dark brown hair, beige blouse and brown cardigan; lawyer age 40 with neat black side-part hair, thin rectangular glasses, navy suit and light blue shirt. Keep main faces in upper third and subtitle area at 56 percent height unobstructed. Sharp focus, no blur effects. "+s
+                  inp=[{"type":"text","text":prompt}]
+                  if ref:inp.append({"type":"image","data":ref,"mime_type":"image/jpeg"})
+                  r=api({"model":"gemini-3.1-flash-image","input":inp,"response_format":{"type":"image","mime_type":"image/jpeg","aspect_ratio":"9:16"}})
+                  b=base64.b64decode(media(r,"image")["data"]);p=R/f"scene{i:02}.jpg";p.write_bytes(b)
+                  im=ImageOps.fit(Image.open(p).convert("RGB"),(1080,1920),method=Image.Resampling.LANCZOS);im.save(p,quality=94)
+                  if i==0:ref=base64.b64encode(p.read_bytes()).decode()
+                  print("Scene",i,flush=True)
+          with ThreadPoolExecutor(2) as e:
+              a=e.submit(voice);b=e.submit(images);a.result();b.result()
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          def norm(t):return re.sub(r"[^가-힣0-9a-z]","",t.lower())
+          def srt(t):
+              ms=round(t*1000);return f"{ms//3600000:02}:{ms//60000%60:02}:{ms//1000%60:02},{ms%1000:03}"
+          def ass(t):
+              cs=round(t*100);return f"{cs//360000}:{cs//6000%60:02}:{cs//100%60:02}.{cs%100:02}"
+          def wrap(t):
+              ws=t.split(); out=[];cur=""
+              for w in ws:
+                  if cur and len(cur+" "+w)>11:out.append(cur);cur=w
+                  else:cur=(cur+" "+w).strip()
+              if cur:out.append(cur)
+              return [" ".join(out[k:k+2]) if len(out[k:k+2])==1 else r"\N".join(out[k:k+2]) for k in range(0,len(out),2)]
+          qc=[]; subs=[]; offset=0; clips=[]
+          for i,(role,scene,script) in enumerate(lines):
+              p=R/f"raw{i:02}.wav"
+              with wave.open(str(p)) as w:
+                  sr=w.getframerate(); data=np.frombuffer(w.readframes(w.getnframes()),np.int16).astype(np.float32)/32768
+              mono=resample_poly(data,16000,sr).astype(np.float32) if sr!=16000 else data
+              segs,_=model.transcribe(mono,language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False,temperature=0)
+              segs=list(segs);words=[v for s in segs for v in s.words or []]; actual="".join(s.text for s in segs)
+              score=SequenceMatcher(None,norm(script),norm(actual)).ratio()
+              qc.append({"line":i,"expected":script,"recognized":actual,"similarity":score,"voice":{"m":"Orus","w":"Kore","l":"Umbriel","n":"Charon"}[role]})
+              if not words:raise RuntimeError("ASR missing line "+str(i))
+              start=max(0,words[0].start-.20);end=min(len(data)/sr,words[-1].end+.25)
+              # Keep complete speech, including potential ASR timing errors; trim only verified near-silence.
+              active=np.where(np.abs(data)>.012)[0]
+              if len(active):start=min(start,max(0,active[0]/sr-.12));end=max(end,min(len(data)/sr,active[-1]/sr+.18))
+              audio=R/f"line{i:02}.wav"
+              run("ffmpeg","-y","-loglevel","error","-ss",f"{start:.3f}","-to",f"{end:.3f}","-i",p,"-af","atempo=1.25,loudnorm=I=-17:TP=-2:LRA=7","-ar","48000","-ac","1",audio)
+              with wave.open(str(audio)) as w:dur=w.getnframes()/w.getframerate()
+              dur=math.ceil(dur*30)/30
+              chunks=wrap(script); weights=[len(norm(c)) for c in chunks];total=sum(weights); cum=0
+              # Use cumulative recognized word lengths to align each caption boundary to spoken words.
+              def boundary(frac):
+                  if frac<=0:return 0
+                  if frac>=1:return dur
+                  target=frac*sum(len(norm(v.word)) for v in words);n=0
+                  for v in words:
+                      n+=len(norm(v.word))
+                      if n>=target:return max(0,min(dur,(v.end-start)/1.25))
+                  return dur
+              for c,weight in zip(chunks,weights):
+                  left=boundary(cum/total);cum+=weight;right=boundary(cum/total)
+                  if right>left:subs.append((offset+left,offset+right,c,i in (0,5,14,15)))
+              clip=R/f"clip{i:02}.mp4";frames=round(dur*30)
+              vf=f"scale=2160:3840,zoompan=z='min(1.04,1+0.04*on/{max(1,frames)})':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d={frames}:s=1080x1920:fps=30,format=yuv420p"
+              run("ffmpeg","-y","-loglevel","error","-i",R/f"scene{scene:02}.jpg","-i",audio,"-vf",vf,"-af","apad","-t",f"{dur:.6f}","-c:v","libx264","-preset","fast","-crf","20","-c:a","aac","-b:a","160k",clip)
+              clips.append(clip);offset+=dur
+          (R/"quality.json").write_text(json.dumps({"duration":offset,"lines":qc,"manual_visual_and_audio_review_required":True,"low_asr_similarity":[r["line"] for r in qc if r["similarity"]<.78]},ensure_ascii=False,indent=2))
+          (R/"captions.srt").write_text("\n\n".join(f"{i+1}\n{srt(a)} --> {srt(b)}\n{c.replace(chr(92)+'N',chr(10))}" for i,(a,b,c,h) in enumerate(subs)),encoding="utf-8")
+          header="""[Script Info]
+          ScriptType: v4.00+
+          PlayResX: 1080
+          PlayResY: 1920
+          [V4+ Styles]
+          Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+          Style: Default,Noto Sans CJK KR,90,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,6,0,5,48,48,0,1
+          [Events]
+          Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+          """
+          with open(R/"captions.ass","w") as f:
+              f.write(header)
+              for a,b,c,h in subs:
+                  tag=r"{\pos(540,1075)"+(r"\c&H00D7FF&" if h else "")+"}"
+                  f.write(f"Dialogue: 0,{ass(a)},{ass(b)},Default,,0,0,0,,{tag}{c}\n")
+          (R/"concat.txt").write_text("\n".join("file '"+p.name+"'" for p in clips))
+          run("ffmpeg","-y","-loglevel","error","-f","concat","-safe","0","-i",R/"concat.txt","-c","copy",R/"joined.mp4")
+          run("ffmpeg","-y","-loglevel","error","-i",R/"joined.mp4","-vf",f"ass={R/'captions.ass'}","-c:v","libx264","-crf","19","-preset","fast","-c:a","copy",R/"ru_story.mp4")
+          run("ffmpeg","-v","error","-i",R/"ru_story.mp4","-f","null","-")
+          with open(R/"probe.json","w") as f:subprocess.run(["ffprobe","-v","error","-show_format","-show_streams","-of","json",str(R/"ru_story.mp4")],stdout=f,check=True)
+          (R/"story.txt").write_text("의처증 남편이 스스로 만든 이혼 증거\n\n"+"\n".join({"m":"남편","w":"아내","l":"변호사","n":"나레이션"}[r]+": "+s for r,_,s in lines))
+          print("Rendered",offset,flush=True)
+          print("ASR REVIEW",json.dumps(qc,ensure_ascii=False),flush=True)
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-jealous-husband-photo-20261220
+          path: |
+            ru_output/ru_story.mp4
+            ru_output/captions.srt
+            ru_output/quality.json
+            ru_output/probe.json
+            ru_output/story.txt
+            ru_output/scene*.jpg
+          retention-days: 7
