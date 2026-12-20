@@ -1,0 +1,26 @@
+name: Recover original Grok clips for caption corrections
+on:
+  push:
+    paths: ['.github/workflows/ru-grok-recover-all.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          python - <<'PY'
+          import pathlib,urllib.request,concurrent.futures
+          urls=["https://v3b.fal.media/files/b/0ab734bd/62tAMR65H5jqFlEpy4efF_02902603d6f54cf2817196b903cb8632.mp4","https://v3b.fal.media/files/b/0ab734bc/SJ92UeNo8wrfR_iPSWT6t_db98a310017e4a7c8cf0806e6b70c3c7.mp4","https://v3b.fal.media/files/b/0ab734bc/awTU0S5at_JSCxhOl2GCl_8309200e31a446b39cbf10f2dc63fec7.mp4","https://v3b.fal.media/files/b/0ab734bc/81ag_MGyW6C2CkEb3Ie6o_4e59cf2815d242b1b29ec96157eeb1b5.mp4","https://v3b.fal.media/files/b/0ab734bc/mTi1zTsZZ5-Er3hzcLFLw_8f9d756db6154586b68599d05d90b20c.mp4","https://v3b.fal.media/files/b/0ab734bd/eNaKN312bup0JXXz5crV2_57b56622ee434882838698810a32e4c2.mp4","https://v3b.fal.media/files/b/0ab734bc/C9xkvanQZlubNvyhhQS5u_be237a460a4e4b719841fde445a0f429.mp4","https://v3b.fal.media/files/b/0ab734bd/yP7NugLGyuP3Oo_hYelRE_b91a82456b3548ce9005f0ec5d02beb9.mp4","https://v3b.fal.media/files/b/0ab734bc/IDyN7wqZNPeZRHNPz0cnl_66f50ee78aba4424834cf49eec80492d.mp4","https://v3b.fal.media/files/b/0ab734bd/K4wC6Jok8h9FnZgxKVqmZ_093d143a97a04b61b3b423ad2f3c8295.mp4","https://v3b.fal.media/files/b/0ab734be/x0YQm7TsBYimfaJT2or2I_ee919d44464941349e02e137e92f5ba4.mp4","https://v3b.fal.media/files/b/0ab734be/DGqSdB-Qj6Uo30NFqfRdy_e7620d431711470ebadfeb3f492f7d5c.mp4","https://v3b.fal.media/files/b/0ab734be/6oU5duxE3lyM8_VJVg5AD_4b48845a8b664ea3b10887c440335df2.mp4","https://v3b.fal.media/files/b/0ab734bf/DmQ9gq_JQRnGYejsDHrn3_f56b9bea3a2e44c1b865cc6c2afb3841.mp4","https://v3b.fal.media/files/b/0ab734bf/nuWFAXt7h8Om0QnWT0GGa_981b60f3039341e5905f0de98e48ae38.mp4"]
+          p=pathlib.Path('out');p.mkdir(exist_ok=True)
+          def get(i):
+              with urllib.request.urlopen(urls[i],timeout=90) as f:(p/f'v{i:02}.mp4').write_bytes(f.read())
+          with concurrent.futures.ThreadPoolExecutor(8) as e:list(e.map(get,range(len(urls))))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-grok-clips
+          path: out/
+          compression-level: 0
+          retention-days: 7
