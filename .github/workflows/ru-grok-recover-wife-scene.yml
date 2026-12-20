@@ -1,0 +1,19 @@
+name: Recover wife scene for dialogue correction
+on:
+  push:
+    paths: ['.github/workflows/ru-grok-recover-wife-scene.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          mkdir -p out
+          curl -fLsS 'https://v3b.fal.media/files/b/0ab734bc/SJ92UeNo8wrfR_iPSWT6t_db98a310017e4a7c8cf0806e6b70c3c7.mp4' -o out/wife.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wife-source
+          path: out/
+          retention-days: 7
