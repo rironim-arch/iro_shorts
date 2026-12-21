@@ -1,0 +1,77 @@
+name: IRO 경제 릴스 - 은행 수익 구조 Charon
+on:
+  push:
+    paths: ['.github/workflows/iro-bank-charon.yml']
+  workflow_dispatch:
+    inputs:
+      existing_gemini_api_approved:
+        description: '기존 Gemini API 사용 승인 (fal 및 다른 유료 서비스 사용 안 함)'
+        type: boolean
+        required: true
+        default: false
+      narration:
+        description: '한국어 내레이션 대사'
+        type: string
+        required: true
+        default: '은행의 수익 구조'
+permissions:
+  contents: read
+jobs:
+  tts:
+    if: ${{ github.event_name == 'push' || inputs.existing_gemini_api_approved == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      NARRATION: |-
+        은행에 일억 원을 맡기면 은행은 얼마나 벌까요?
+        일억 원을 연 이 퍼센트로 예금하면, 일 년 뒤 이자는 이백만 원입니다.
+        하지만 세금 십오 점 사 퍼센트를 빼면, 실제 받는 이자는 백육십구만 이천 원. 삼십만 팔천 원은 세금이죠.
+        반대로 은행이 일억 원을 연 오 퍼센트로 대출하면, 오백만 원의 이자를 받습니다.
+        받은 이자와 지급한 이자의 차이는 삼백만 원. 이것이 예대마진입니다.
+        여기에 송금 수수료와 금융상품 판매 수익도 더해집니다.
+        물론 인건비와 운영비, 대출 손실, 법인세 등을 빼야 실제 순이익이 됩니다.
+    steps:
+      - name: Generate Charon narration directly (one request only)
+        run: |
+          python - <<'PY'
+          import os, json, urllib.request, urllib.error, base64, pathlib, wave
+          key = os.environ.get("GEMINI_API_KEY")
+          if not key:
+              raise SystemExit("GEMINI_API_KEY is missing")
+          script = os.environ["NARRATION"].strip()
+          if not script or len(script)>1500:
+              raise SystemExit("Narration must contain 1-1500 characters")
+          payload = {"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural Korean male documentary narrator. Clear, sophisticated, lively but composed. Read exactly the supplied text, no additions. Natural pace, clear numbers, no exaggerated pauses."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Charon"}]}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+          try:
+              with urllib.request.urlopen(req,timeout=90) as resp:
+                  result=json.load(resp)
+          except urllib.error.HTTPError as e:
+              raise SystemExit("Gemini HTTP "+str(e.code)+"; stopped without retry or paid fallback")
+          audio=[c for s in result.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+          if not audio:
+              raise SystemExit("No audio returned; stopped without retry")
+          raw=base64.b64decode(audio[-1]["data"])
+          out=pathlib.Path("out");out.mkdir(exist_ok=True)
+          p=out/"charon_original.wav"
+          if raw.startswith(b"RIFF"):
+              p.write_bytes(raw)
+          else:
+              with wave.open(str(p),"wb") as w:
+                  w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(raw)
+          with wave.open(str(p),"rb") as w:
+              if not w.getnframes():raise SystemExit("Empty audio")
+              print("Original duration:",w.getnframes()/w.getframerate())
+          (out/"script.txt").write_text(script,encoding="utf-8")
+          PY
+      - name: Apply 1.25x speed without BGM
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+          ffmpeg -v error -i out/charon_original.wav -af atempo=1.25 -c:a pcm_s16le out/charon_125.wav
+          ffmpeg -v error -i out/charon_125.wav -c:a libmp3lame -b:a 128k out/charon_125.mp3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iro-bank-charon
+          path: out/
+          retention-days: 7
