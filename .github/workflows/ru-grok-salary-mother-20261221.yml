@@ -1,0 +1,179 @@
+name: Ru Grok salary mother-in-law 720p
+on:
+  push:
+    paths: ['.github/workflows/ru-grok-salary-mother-20261221.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Install render and speech verification tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
+          pip install --quiet numpy pillow openai-whisper
+          pip install --quiet resemblyzer || true
+      - name: Assemble existing native-audio scenes, inspect transcript and voice
+        run: |
+          python - <<'PY'
+          import subprocess,pathlib,urllib.request,math,json,re,time
+          from concurrent.futures import ThreadPoolExecutor
+          from difflib import SequenceMatcher
+          import numpy as np
+          from PIL import Image,ImageDraw
+          import whisper,torch
+          torch.set_num_threads(4)
+          W=pathlib.Path("work");W.mkdir(exist_ok=True)
+          R=pathlib.Path("out");R.mkdir(exist_ok=True)
+          urls=["https://v3b.fal.media/files/b/0ab746a0/QNub-GaWWoOrU_r6FJhRa_180190f838574bf49addd034cc796564.mp4","https://v3b.fal.media/files/b/0ab746a0/UNWZESc9H5w_4V7-W5eIy_283b8806b22942c68f805ceed7d9a614.mp4","https://v3b.fal.media/files/b/0ab746a0/xfOBVPD-9qOLcrenN9Dz9_a19191e10fff4cbc891727cd262e2878.mp4","https://v3b.fal.media/files/b/0ab746a0/UPO-A390_cxDva43tlMHv_f41f108df89f4b0caabbf87fe39a2748.mp4","https://v3b.fal.media/files/b/0ab746a0/7Pfk3zYKlymxUyggxeQVZ_d41176e2c62547809707ab9d7ec21a40.mp4","https://v3b.fal.media/files/b/0ab746a0/Afu-Jf_u_acAkRtSP5TEJ_f1073eeef18a4abeaf289d91942544ee.mp4","https://v3b.fal.media/files/b/0ab746a0/cauWJHWO8hQhYdfHCLDIR_6ec7b1d2911a4c5eb1a229d1b0d5a53c.mp4","https://v3b.fal.media/files/b/0ab746a0/-T8vMxRKmKjKB1fWcmYlS_fb0441521d8140338436eb9cef6d4102.mp4","https://v3b.fal.media/files/b/0ab746a0/oKJssLjRaxTzJYC1A8R-5_7185fddbb36043c694dd3bdc73763f0f.mp4","https://v3b.fal.media/files/b/0ab746a0/an7aoDFH-MmiJ1_lBQjVd_0b08525edb07445cad646ddc6e8188e6.mp4","https://v3b.fal.media/files/b/0ab746a2/D_Nua0PSIs_boy8uM9o9R_6e5485c9223a443dbf9c93ef0f97509a.mp4","https://v3b.fal.media/files/b/0ab746a2/pnKbz4M4kFh9GdwSDNDJJ_3a8ba5d383e64100a6bb7c160866180f.mp4","https://v3b.fal.media/files/b/0ab746a9/OBjHRxZgdFRqxMaE1kxAE_5f70643f67b04b1ba411df2e2f2d015b.mp4","https://v3b.fal.media/files/b/0ab746a2/u2mc346SelovNjpi2G_VQ_75d8c220e7e647ea864af33e20c1b5c0.mp4","https://v3b.fal.media/files/b/0ab746a2/_MOot6mtXzT1XApPYor7M_4837d3d1ae3a45a89ffe8361c0fda84f.mp4","https://v3b.fal.media/files/b/0ab746a3/r0z_dBl0sdumIUlGX6ygE_e1c747def3864e19bbbabe262301510b.mp4","https://v3b.fal.media/files/b/0ab746a2/onc27XS1leCfgMU8BHRdV_7e5a1372f7cd4ab88bd2c987549a88c7.mp4","https://v3b.fal.media/files/b/0ab746a2/cIJi5u6mzXRlxWhR7v1Dj_6ba0e45c1dc54659a8d6fe77d8042e0f.mp4","https://v3b.fal.media/files/b/0ab746a2/GQWng-0GSWN_ZS49ia7Db_f739b1a87d0a4c149ec4ed47ee985f53.mp4","https://v3b.fal.media/files/b/0ab746a3/caRL9C_2o5wsc2FcUKQu4_a55fc2dc36504392a346f61de768afbf.mp4"]
+          lines=[["mother","다음 달부터 네 월급 통장 나한테 맡겨. 내가 관리할 테니까."],["wife","어머님, 제 월급 통장을 왜요?"],["mother","내 아들이 뼈 빠지게 돈 벌면 뭐 하니? 마누라가 돈을 다 쓰는데!"],["wife","오빠가 그렇게 얘기했어요?"],["mother","그래! 오죽하면 돈이 없어서 나한테 손을 벌리겠니? 친정에 돈 좀 그만 퍼다 줘!"],["wife","어머님, 저 결혼하고 친정에 용돈 한 번 제대로 드린 적 없어요."],["mother","어디서 꼬박꼬박 말대꾸야!"],["wife","당신 잘 왔다. 어머님께 사실대로 말씀드려."],["husband","뭘?"],["wife","당신 주식으로 날린 8천만 원! 누구 명의로 대출받았어?"],["mother","뭐? 팔천만 원?"],["husband","야! 부부끼리 살면서 그 돈 좀 갚아주면 안 돼?"],["wife","생활비도 내가 내고, 대출도 내가 갚고, 어머님 생신에 드린 돈까지 전부 내 돈이었어!"],["mother","너는 네가 번 돈으로 줬다고 했잖아!"],["husband","엄마는 가만히 좀 있어!"],["wife","어머님, 제 월급 통장 달라고 하셨죠? 이 집 대출 통장부터 가져가세요. 어머님이 그렇게 잘 키우신 아들 빚이니까요."],["mother","얘야……."],["wife","그리고 당신, 오늘부터 네 밥값도 네가 내. 이혼 준비할 거니까."],["husband","돈 때문에 가정을 버리겠다고?"],["wife","돈 때문에? 아니. 나를 돈 버는 기계로 취급한 너희 가족 때문에!"]]
+          def run(*a):subprocess.run([str(x) for x in a],check=True,stdout=subprocess.DEVNULL)
+          def probe(p):return json.loads(subprocess.check_output(["ffprobe","-v","error","-show_format","-show_streams","-of","json",str(p)]))
+          def fetch(i):
+              p=W/f"v{i:02}.mp4"
+              for j in range(3):
+                  try:
+                      with urllib.request.urlopen(urllib.request.Request(urls[i],headers={"User-Agent":"Mozilla/5.0"}),timeout=90) as f:p.write_bytes(f.read())
+                      assert p.stat().st_size>1000
+                      return
+                  except Exception:
+                      if j==2:raise
+                      time.sleep(1)
+          with ThreadPoolExecutor(8) as e:list(e.map(fetch,range(len(urls))))
+          print("All 20 existing videos recovered; no new AI calls",flush=True)
+          model=whisper.load_model("small",device="cpu")
+          try:
+              from resemblyzer import VoiceEncoder,preprocess_wav
+              encoder=VoiceEncoder(device="cpu")
+          except Exception as exc:
+              encoder=None
+              print("Speaker embedding unavailable",repr(exc),flush=True)
+          def norm(s):return re.sub(r"[^가-힣0-9a-z]","",s.lower())
+          def ass(t):
+              n=round(t*100);return f"{n//360000}:{n//6000%60:02}:{n//100%60:02}.{n%100:02}"
+          def srt(t):
+              n=round(t*1000);return f"{n//3600000:02}:{n//60000%60:02}:{n//1000%60:02},{n%1000:03}"
+          def wrap(s):
+              rows=[];cur=""
+              for w in s.split():
+                  if cur and len(cur+" "+w)>11:rows.append(cur);cur=w
+                  else:cur=(cur+" "+w).strip()
+              if cur:rows.append(cur)
+              return [r"\N".join(rows[i:i+2]) for i in range(0,len(rows),2)]
+          def pitch(x):
+              vals=[]
+              for t in range(0,len(x)-640,320):
+                  a=x[t:t+640].astype(float);a-=a.mean()
+                  if np.sqrt(np.mean(a*a))<.018:continue
+                  cor=np.correlate(a,a,"full")[639:];cor/=max(1e-9,cor[0])
+                  peaks=[j for j in range(45,230) if cor[j]>cor[j-1] and cor[j]>cor[j+1] and cor[j]>.5]
+                  if peaks:vals.append(16000/peaks[0])
+              return round(float(np.median(vals)),1) if len(vals)>6 else None
+          qc=[];subs=[];embeds={};offset=0;files=[];thumbs=[]
+          for i,(role,line) in enumerate(lines):
+              src=W/f"v{i:02}.mp4";p=probe(src)
+              duration=float(p["format"]["duration"])
+              audio=any(s["codec_type"]=="audio" for s in p["streams"])
+              x=np.frombuffer(subprocess.check_output(["ffmpeg","-v","error","-i",str(src),"-vn","-f","f32le","-ar","16000","-ac","1","-"]),dtype=np.float32).copy() if audio else np.zeros(int(duration*16000),dtype=np.float32)
+              res=model.transcribe(x,language="ko",word_timestamps=True,condition_on_previous_text=False,fp16=False,temperature=0)
+              recognized=res["text"].strip()
+              words=[w for s in res["segments"] for w in s.get("words",[]) if norm(w["word"])]
+              n1,n2=norm(line.replace("8천만","팔천만")),norm(recognized.replace("8천만","팔천만"))
+              score=SequenceMatcher(None,n1,n2,autojunk=False).ratio()
+              # Preserve the native recorded performance, not a separately dubbed track.
+              # Only trim verified silent tails; leave every recognized syllable intact.
+              end=duration
+              if words and words[-1]["end"]<duration-.9:
+                  pos=int((words[-1]["end"]+.18)*16000)
+                  tail=x[pos:]
+                  if len(tail) and float(np.sqrt(np.mean(tail*tail)))<.018:
+                      end=min(duration,words[-1]["end"]+.28)
+              frames=max(1,math.floor(end/1.25*30))
+              outdur=frames/30
+              if encoder and len(x)>16000 and float(np.sqrt(np.mean(x*x)))>.007:
+                  try:embeds[i]=encoder.embed_utterance(preprocess_wav(x,source_sr=16000)).tolist()
+                  except Exception as exc:print("Embedding skipped",i,str(exc))
+              # Exact intended text only when the ASR substantially agrees; otherwise use
+              # recognized text and explicitly report the discrepancy in QA.
+              cap=line if score>=.85 else recognized
+              if words and norm(cap):
+                  chars="";times=[]
+                  for w in words:
+                      a=norm(w["word"])
+                      chars+=a
+                      times.extend([w["start"]+(w["end"]-w["start"])*j/max(1,len(a)) for j in range(len(a))])
+                  ref=norm(cap);sm=SequenceMatcher(None,ref,chars,autojunk=False)
+                  known={0:words[0]["start"],len(ref):words[-1]["end"]}
+                  for b in sm.get_matching_blocks():
+                      for j in range(b.size):known[b.a+j]=times[b.b+j]
+                  keys=sorted(known)
+                  chunks=wrap(cap);k=0
+                  for j,c in enumerate(chunks):
+                      a=float(np.interp(k,keys,[known[z] for z in keys]));k+=len(norm(c.replace(r"\N"," ")))
+                      b=float(np.interp(k,keys,[known[z] for z in keys]))
+                      a=max(0,min(outdur,a/1.25));b=max(a,min(outdur,b/1.25))
+                      if b>a+.05:subs.append((offset+a,offset+b,c,i in [0,15,19]))
+              dst=W/f"c{i:02}.mp4";wav=W/f"c{i:02}.wav"
+              # Scale and center crop without distortion; keep native voice and lips in sync.
+              vf=f"scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,trim=duration={end:.6f},setpts=PTS/1.25,fps=30,tpad=stop_mode=clone:stop_duration=0.12"
+              run("ffmpeg","-y","-v","error","-i",src,"-an","-vf",vf,"-frames:v",frames,"-c:v","libx264","-preset","fast","-crf","19","-pix_fmt","yuv420p",dst)
+              if audio:
+                  run("ffmpeg","-y","-v","error","-i",src,"-vn","-af",f"atrim=duration={end:.6f},atempo=1.25,loudnorm=I=-17:TP=-2:LRA=9,aresample=48000,apad,atrim=end_sample={frames*1600}","-ar","48000","-ac","1","-c:a","pcm_s16le",wav)
+              else:
+                  run("ffmpeg","-y","-v","error","-f","lavfi","-i","anullsrc=r=48000:cl=mono","-af",f"atrim=end_sample={frames*1600}","-c:a","pcm_s16le",wav)
+              q={"scene":i+1,"role":role,"expected":line,"recognized":recognized,"similarity":round(score,3),"audio_track":audio,"rms":round(float(np.sqrt(np.mean(x*x))),5),"pitch_hz_estimate":pitch(x),"source_seconds":round(duration,3),"final_seconds":outdur,"start_speech":words[0]["start"] if words else None,"end_speech":words[-1]["end"] if words else None,"caption_source":"script" if score>=.85 else "ASR"}
+              qc.append(q);files.append((dst,wav));print("SCENE_QA",json.dumps(q,ensure_ascii=False),flush=True)
+              for frac in (.25,.7):
+                  frame=W/f"t{i:02}_{frac}.jpg"
+                  run("ffmpeg","-y","-v","error","-ss",f"{end*frac:.3f}","-i",src,"-frames:v",1,"-vf","scale=180:320",frame)
+                  thumbs.append(Image.open(frame).convert("RGB"))
+              offset+=outdur
+          import wave
+          (W/"concat.txt").write_text("\n".join("file '"+v.name+"'" for v,a in files))
+          run("ffmpeg","-y","-v","error","-f","concat","-safe","0","-i",W/"concat.txt","-c","copy",W/"joined.mp4")
+          with wave.open(str(W/"joined.wav"),"wb") as out:
+              out.setnchannels(1);out.setsampwidth(2);out.setframerate(48000)
+              for v,a in files:
+                  with wave.open(str(a),"rb") as f:out.writeframes(f.readframes(f.getnframes()))
+          header="""[Script Info]
+          ScriptType: v4.00+
+          PlayResX: 720
+          PlayResY: 1280
+          [V4+ Styles]
+          Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+          Style: Default,Noto Sans CJK KR,62,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,4,0,5,20,20,0,1
+          [Events]
+          Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+          """
+          with open(W/"captions.ass","w",encoding="utf-8") as f:
+              f.write(header)
+              for a,b,c,h in subs:
+                  tag=r"{\pos(360,715)"+(r"\c&H00D7FF&" if h else "")+"}"
+                  f.write(f"Dialogue: 0,{ass(a)},{ass(b)},Default,,0,0,0,,{tag}{c}\n")
+          (R/"captions.srt").write_text("\n\n".join(f"{i+1}\n{srt(a)} --> {srt(b)}\n{c.replace(chr(92)+'N',chr(10))}" for i,(a,b,c,h) in enumerate(subs)),encoding="utf-8")
+          final=R/"ru_grok_salary_mother_720p_review.mp4"
+          run("ffmpeg","-y","-v","error","-i",W/"joined.mp4","-i",W/"joined.wav","-map","0:v:0","-map","1:a:0","-vf",f"ass={W/'captions.ass'}","-c:v","libx264","-preset","fast","-crf","19","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart","-shortest",final)
+          run("ffmpeg","-v","error","-i",final,"-f","null","-")
+          p=probe(final)
+          voice=[]
+          for role in ["husband","mother","wife"]:
+              indexes=[i for i,(r,l) in enumerate(lines) if r==role and i in embeds]
+              scores=[{"scenes":[i+1,j+1],"cosine":round(float(np.dot(embeds[i],embeds[j])),3)} for i in indexes for j in indexes if i<j]
+              voice.append({"role":role,"pitch_hz":[q["pitch_hz_estimate"] for q in qc if q["role"]==role],"speaker_embedding_comparisons":scores,"limitation":"Voice similarity estimates are screening only; not proof of identity."})
+          (R/"quality.json").write_text(json.dumps({"scenes":qc,"voice_screening":voice,"native_audio_preserved":True,"duration":offset,"manual_review_required":True,"decode_passed":True},ensure_ascii=False,indent=2))
+          (R/"probe.json").write_text(json.dumps(p,ensure_ascii=False,indent=2))
+          sheet=Image.new("RGB",(180*8,320*5))
+          for i,im in enumerate(thumbs):sheet.paste(im,((i%8)*180,(i//8)*320))
+          sheet.save(R/"visual_check.jpg",quality=90)
+          print("FINAL_QA",json.dumps({"duration":float(p["format"]["duration"]),"size":final.stat().st_size,"scores":[q["similarity"] for q in qc],"voice":voice},ensure_ascii=False),flush=True)
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ru-grok-salary-mother-review
+          path: out/
+          retention-days: 7
