@@ -1,0 +1,80 @@
+name: IRO 경제 릴스 - 실질임금 Charon
+on:
+  push:
+    paths: ['.github/workflows/iro-real-wage-charon.yml']
+  workflow_dispatch:
+    inputs:
+      existing_gemini_api_approved:
+        description: '기존 Gemini API 사용 승인 (fal 및 다른 유료 서비스 사용 안 함)'
+        type: boolean
+        required: true
+        default: false
+      narration:
+        description: '한국어 내레이션 대사'
+        type: string
+        required: true
+        default: '실질임금'
+permissions:
+  contents: read
+jobs:
+  tts:
+    if: ${{ github.event_name == 'push' || inputs.existing_gemini_api_approved == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      NARRATION: |-
+        당신의 월급이 오 퍼센트 올랐습니다. 그런데 이상하게도 작년보다 생활은 더 어려워졌습니다. 대체 무슨 일이 벌어진 걸까요?
+        지난해 세전 월급 삼백만 원을 받던 직장인이 올해는 삼백십오만 원을 받습니다.
+        하지만 세금과 사회보험료를 제외하면 실제 수령액은 십오만 원보다 적게 늘어납니다. 실수령액이 약 십삼만 원 증가했다고 가정해 보겠습니다.
+        그런데 월세가 오만 원, 식비가 팔만 원, 관리비와 공과금이 사만 원, 교통비와 보험료가 삼만 원 올랐습니다.
+        월급은 십삼만 원 늘었지만 생활비는 이십만 원 늘어난 것입니다.
+        아무런 사치도 하지 않았는데 매달 칠만 원, 일 년이면 팔십사만 원의 여유자금이 사라집니다.
+        게다가 월급이 오 퍼센트 오르는 동안 물가가 칠 퍼센트 올랐다면 실제 월급의 구매력은 약 일 점 구 퍼센트 감소합니다. 이것을 실질임금 하락이라고 합니다.
+        여기에 높은 대출이자까지 부담하고 있다면 저축할 여유는 더욱 줄어들겠죠.
+        월급 통장에 찍히는 숫자는 커졌지만, 실제로 살 수 있는 물건은 줄어든 것입니다.
+        월급이 오르는 것과 부유해지는 것은 전혀 다른 이야기입니다. 당신의 월급은 정말 오른 걸까요?
+    steps:
+      - name: Generate Charon narration directly (one request only)
+        run: |
+          python - <<'PY'
+          import os, json, urllib.request, urllib.error, base64, pathlib, wave
+          key = os.environ.get("GEMINI_API_KEY")
+          if not key:
+              raise SystemExit("GEMINI_API_KEY is missing")
+          script = os.environ["NARRATION"].strip()
+          if not script or len(script)>1500:
+              raise SystemExit("Narration must contain 1-1500 characters")
+          payload = {"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural Korean male documentary narrator. Clear, sophisticated, lively but composed. Read exactly the supplied text, no additions. Natural pace, clear numbers, no exaggerated pauses."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Charon"}]}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+          try:
+              with urllib.request.urlopen(req,timeout=90) as resp:
+                  result=json.load(resp)
+          except urllib.error.HTTPError as e:
+              raise SystemExit("Gemini HTTP "+str(e.code)+"; stopped without retry or paid fallback")
+          audio=[c for s in result.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+          if not audio:
+              raise SystemExit("No audio returned; stopped without retry")
+          raw=base64.b64decode(audio[-1]["data"])
+          out=pathlib.Path("out");out.mkdir(exist_ok=True)
+          p=out/"charon_original.wav"
+          if raw.startswith(b"RIFF"):
+              p.write_bytes(raw)
+          else:
+              with wave.open(str(p),"wb") as w:
+                  w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(raw)
+          with wave.open(str(p),"rb") as w:
+              if not w.getnframes():raise SystemExit("Empty audio")
+              print("Original duration:",w.getnframes()/w.getframerate())
+          (out/"script.txt").write_text(script,encoding="utf-8")
+          PY
+      - name: Apply 1.25x speed without BGM
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+          ffmpeg -v error -i out/charon_original.wav -af atempo=1.25 -c:a pcm_s16le out/charon_125.wav
+          ffmpeg -v error -i out/charon_125.wav -c:a libmp3lame -b:a 128k out/charon_125.mp3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iro-real-wage-charon
+          path: out/
+          retention-days: 7
