@@ -1,0 +1,68 @@
+name: IRO 경제 릴스 - Gemini Charon 무료 TTS
+on:
+  workflow_dispatch:
+    inputs:
+      free_tier_confirmed:
+        description: '기존 GEMINI_API_KEY 프로젝트가 무료 등급이며 유료 과금이 꺼져 있음을 확인'
+        type: boolean
+        required: true
+        default: false
+      narration:
+        description: '한국어 내레이션 대사'
+        type: string
+        required: true
+        default: '현금 백억 원, 실제로 얼마나 클까요? 오만 원권 이천 장이면 일억 원. 십억 원은 이만 장, 백억 원은 무려 이십만 장입니다. 한 장씩 쌓으면 약 이십 미터. 육 층 건물 높이와 비슷하죠. 하루에 백만 원씩 써도 약 이십칠 년. 이것이 백억 원의 크기입니다.'
+permissions:
+  contents: read
+jobs:
+  tts:
+    if: ${{ inputs.free_tier_confirmed == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      NARRATION: ${{ inputs.narration }}
+    steps:
+      - name: Generate Charon narration directly (one request only)
+        run: |
+          python - <<'PY'
+          import os, json, urllib.request, urllib.error, base64, pathlib, wave
+          key = os.environ.get("GEMINI_API_KEY")
+          if not key:
+              raise SystemExit("GEMINI_API_KEY is missing")
+          script = os.environ["NARRATION"].strip()
+          if not script or len(script)>1500:
+              raise SystemExit("Narration must contain 1-1500 characters")
+          payload = {"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural Korean male documentary narrator. Clear, sophisticated, lively but composed. Read exactly the supplied text, no additions. Natural pace, clear numbers, no exaggerated pauses."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Charon"}]}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+          try:
+              with urllib.request.urlopen(req,timeout=90) as resp:
+                  result=json.load(resp)
+          except urllib.error.HTTPError as e:
+              raise SystemExit("Gemini HTTP "+str(e.code)+"; stopped without retry or paid fallback")
+          audio=[c for s in result.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+          if not audio:
+              raise SystemExit("No audio returned; stopped without retry")
+          raw=base64.b64decode(audio[-1]["data"])
+          out=pathlib.Path("out");out.mkdir(exist_ok=True)
+          p=out/"charon_original.wav"
+          if raw.startswith(b"RIFF"):
+              p.write_bytes(raw)
+          else:
+              with wave.open(str(p),"wb") as w:
+                  w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(raw)
+          with wave.open(str(p),"rb") as w:
+              if not w.getnframes():raise SystemExit("Empty audio")
+              print("Original duration:",w.getnframes()/w.getframerate())
+          (out/"script.txt").write_text(script,encoding="utf-8")
+          PY
+      - name: Apply 1.25x speed without BGM
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+          ffmpeg -v error -i out/charon_original.wav -af atempo=1.25 -c:a pcm_s16le out/charon_125.wav
+          ffmpeg -v error -i out/charon_125.wav -c:a libmp3lame -b:a 128k out/charon_125.mp3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iro-money-charon
+          path: out/
+          retention-days: 7
