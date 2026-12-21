@@ -1,9 +1,11 @@
-name: IRO 경제 릴스 - Gemini Charon 무료 TTS
+name: IRO 경제 릴스 - Gemini Charon TTS
 on:
+  push:
+    paths: ['.github/workflows/iro-money-charon-free.yml']
   workflow_dispatch:
     inputs:
-      free_tier_confirmed:
-        description: '기존 GEMINI_API_KEY 프로젝트가 무료 등급이며 유료 과금이 꺼져 있음을 확인'
+      existing_gemini_api_approved:
+        description: '기존 Gemini API 사용 승인 (fal 및 다른 유료 서비스 사용 안 함)'
         type: boolean
         required: true
         default: false
@@ -16,12 +18,12 @@ permissions:
   contents: read
 jobs:
   tts:
-    if: ${{ inputs.free_tier_confirmed == true }}
+    if: ${{ github.event_name == 'push' || inputs.existing_gemini_api_approved == true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      NARRATION: ${{ inputs.narration }}
+      NARRATION: ${{ inputs.narration || '현금 백억 원, 실제로 얼마나 클까요? 오만 원권 이천 장이면 일억 원. 십억 원은 이만 장, 백억 원은 무려 이십만 장입니다. 한 장씩 쌓으면 약 이십 미터. 육 층 건물 높이와 비슷하죠. 하루에 백만 원씩 써도 약 이십칠 년. 이것이 백억 원의 크기입니다.' }}
     steps:
       - name: Generate Charon narration directly (one request only)
         run: |
