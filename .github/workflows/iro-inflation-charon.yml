@@ -1,0 +1,80 @@
+name: IRO 경제 릴스 - 인플레이션 Charon
+on:
+  push:
+    paths: ['.github/workflows/iro-inflation-charon.yml']
+  workflow_dispatch:
+    inputs:
+      existing_gemini_api_approved:
+        description: '기존 Gemini API 사용 승인 (fal 및 다른 유료 서비스 사용 안 함)'
+        type: boolean
+        required: true
+        default: false
+      narration:
+        description: '한국어 내레이션 대사'
+        type: string
+        required: true
+        default: '인플레이션'
+permissions:
+  contents: read
+jobs:
+  tts:
+    if: ${{ github.event_name == 'push' || inputs.existing_gemini_api_approved == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      NARRATION: |-
+        어느 날 아침, 대한민국 모든 국민의 통장에 일억 원이 입금됩니다. 당신도 이제 부자가 된 걸까요?
+        국민 오천만 명에게 일억 원씩 지급하려면 무려 오천조 원이 필요합니다.
+        사람들은 자동차 매장과 백화점, 부동산으로 몰려갑니다. 그런데 자동차는 백 대뿐인데 구매자가 천 명으로 늘어납니다.
+        판매자는 가격을 올립니다. 식량과 아파트도 마찬가지입니다.
+        돈은 늘어났지만 세상에 존재하는 물건의 양은 갑자기 늘어나지 않았기 때문입니다.
+        물가가 계속 오르면 근로자들은 월급 인상을 요구하고, 기업은 늘어난 비용을 다시 상품 가격에 반영합니다.
+        화폐에 대한 신뢰까지 무너지면 사람들은 현금 대신 달러와 금을 찾기 시작합니다.
+        만약 물가가 열 배로 오른다면 어떻게 될까요? 기존에 천만 원이면 살 수 있었던 물건을 이제는 일억 원을 주고 사야 합니다.
+        당신의 통장에는 분명 일억 원이 있습니다. 하지만 그 돈으로 살 수 있는 것은 예전의 천만 원어치뿐입니다.
+        돈은 많아졌지만 구매력은 오히려 떨어진 것입니다. 기억하세요. 돈을 찍는 것과 부를 만드는 것은 전혀 다른 이야기입니다.
+    steps:
+      - name: Generate Charon narration directly (one request only)
+        run: |
+          python - <<'PY'
+          import os, json, urllib.request, urllib.error, base64, pathlib, wave
+          key = os.environ.get("GEMINI_API_KEY")
+          if not key:
+              raise SystemExit("GEMINI_API_KEY is missing")
+          script = os.environ["NARRATION"].strip()
+          if not script or len(script)>1500:
+              raise SystemExit("Narration must contain 1-1500 characters")
+          payload = {"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural Korean male documentary narrator. Clear, sophisticated, lively but composed. Read exactly the supplied text, no additions. Natural pace, clear numbers, no exaggerated pauses."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Charon"}]}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+          try:
+              with urllib.request.urlopen(req,timeout=90) as resp:
+                  result=json.load(resp)
+          except urllib.error.HTTPError as e:
+              raise SystemExit("Gemini HTTP "+str(e.code)+"; stopped without retry or paid fallback")
+          audio=[c for s in result.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+          if not audio:
+              raise SystemExit("No audio returned; stopped without retry")
+          raw=base64.b64decode(audio[-1]["data"])
+          out=pathlib.Path("out");out.mkdir(exist_ok=True)
+          p=out/"charon_original.wav"
+          if raw.startswith(b"RIFF"):
+              p.write_bytes(raw)
+          else:
+              with wave.open(str(p),"wb") as w:
+                  w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(raw)
+          with wave.open(str(p),"rb") as w:
+              if not w.getnframes():raise SystemExit("Empty audio")
+              print("Original duration:",w.getnframes()/w.getframerate())
+          (out/"script.txt").write_text(script,encoding="utf-8")
+          PY
+      - name: Apply 1.25x speed without BGM
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+          ffmpeg -v error -i out/charon_original.wav -af atempo=1.25 -c:a pcm_s16le out/charon_125.wav
+          ffmpeg -v error -i out/charon_125.wav -c:a libmp3lame -b:a 128k out/charon_125.mp3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iro-inflation-charon
+          path: out/
+          retention-days: 7
