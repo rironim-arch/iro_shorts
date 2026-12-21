@@ -1,0 +1,23 @@
+name: Recover salary scene originals for typo correction
+on:
+  push:
+    paths: ['.github/workflows/ru-grok-salary-caption-recover.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          mkdir -p out
+          curl -fLsS 'https://v3b.fal.media/files/b/0ab746a0/cauWJHWO8hQhYdfHCLDIR_6ec7b1d2911a4c5eb1a229d1b0d5a53c.mp4' -o out/v06.mp4 &
+          curl -fLsS 'https://v3b.fal.media/files/b/0ab746a2/onc27XS1leCfgMU8BHRdV_7e5a1372f7cd4ab88bd2c987549a88c7.mp4' -o out/v16.mp4 &
+          wait
+          test -s out/v06.mp4 && test -s out/v16.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: salary-caption-originals
+          path: out/
+          compression-level: 0
+          retention-days: 7
