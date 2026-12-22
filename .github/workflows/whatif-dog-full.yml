@@ -1,0 +1,75 @@
+name: WHAT IF - Dog full episode 90s
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/whatif-dog-full.yml'
+permissions:
+  contents: read
+jobs:
+  scenes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        scene: [0,1,2,3,4,5,6,7,8,9,10]
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      IRO_WIDTH: "1080"
+      IRO_HEIGHT: "1920"
+      IRO_FPS: "30"
+      IRO_SCENE: ${{ matrix.scene }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender and free production tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg fonts-nanum
+          mkdir -p frames out clip
+      - name: Render native full HD Blender scene
+        run: |
+          set -o pipefail
+          xvfb-run -a blender -b --factory-startup --python-exit-code 1 --python blender/whatif_dog_full.py >out/render.log 2>&1 || (tail -100 out/render.log; exit 1)
+          tail -20 out/render.log
+          python -c 'import os,glob; d=[8,8,8,9,9,9,10,9,9,5,6]; assert len(glob.glob("frames/f_*.png"))==30*d[int(os.environ["IRO_SCENE"])]'
+      - name: Add clock captions and environmental audio
+        run: |
+          python blender/whatif_dog_finish.py
+          n=$(printf '%02d' "$IRO_SCENE")
+          ffmpeg -v error -y -framerate 30 -start_number 1 -i frames/f_%04d.png -i out/ambience.wav -vf "ass=out/timeline.ass" -c:v libx264 -preset fast -crf 20 -pix_fmt yuv420p -r 30 -c:a aac -b:a 128k -ar 44100 -ac 1 -movflags +faststart -shortest "clip/scene_${n}.mp4"
+          ffprobe -v error -show_entries format=duration -show_entries stream=width,height,r_frame_rate "clip/scene_${n}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dog-scene-${{ matrix.scene }}
+          path: clip/
+          retention-days: 1
+          if-no-files-found: error
+  assemble:
+    needs: scenes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dog-scene-*
+          path: clips
+          merge-multiple: true
+      - name: Combine and check 90 second episode
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          mkdir -p final
+          test "$(find clips -name 'scene_*.mp4' | wc -l)" -eq 11
+          for f in clips/scene_*.mp4; do printf "file '%s/%s'\n" "$PWD" "$f"; done > playlist.txt
+          ffmpeg -v error -y -f concat -safe 0 -i playlist.txt -c copy -movflags +faststart final/whatif_dog_90s.mp4
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,r_frame_rate -of json final/whatif_dog_90s.mp4 | tee final/video_info.json
+          python -c 'import json; j=json.load(open("final/video_info.json")); v=next(s for s in j["streams"] if "width" in s); assert v["width"]==1080 and v["height"]==1920 and abs(float(j["format"]["duration"])-90)<1'
+          ffmpeg -v error -y -i final/whatif_dog_90s.mp4 -vf "fps=1/8,scale=216:384,tile=4x3" -frames:v 1 final/preview.jpg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whatif-dog-90s-final
+          path: final/
+          retention-days: 7
+          if-no-files-found: error
