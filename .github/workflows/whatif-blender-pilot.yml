@@ -1,0 +1,96 @@
+name: WHAT IF - Blender dog pilot
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/whatif-blender-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      IRO_WIDTH: "540"
+      IRO_HEIGHT: "960"
+      IRO_FPS: "15"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install free rendering tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg fonts-nanum
+          mkdir -p out frames
+          blender --version | head -n 1
+      - name: Render 10 second real Blender animation
+        run: |
+          set -o pipefail
+          xvfb-run -a blender -b --factory-startup --python-exit-code 1 --python blender/whatif_dog_pilot.py 2>&1 | tee out/render.log
+          test "$(find frames -name 'f_*.png' | wc -l)" -eq 150
+      - name: Create continuously rolling Korean clock and simple sound test
+        run: |
+          python - <<'PY'
+          import math, random, wave, array, pathlib
+          fps=15
+          header='''[Script Info]
+          ScriptType: v4.00+
+          PlayResX: 540
+          PlayResY: 960
+          ScaledBorderAndShadow: yes
+          [V4+ Styles]
+          Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
+          Style: Clock,NanumMyeongjo,38,&H00FFFFFF,&H00FFFFFF,&H00151515,&H70000000,0,0,0,0,100,100,0,0,1,1.2,1,7,28,20,56,1
+          Style: Label,NanumMyeongjo,17,&H00FFFFFF,&H00FFFFFF,&H00151515,&H70000000,0,0,0,0,100,100,0,0,1,1,1,7,28,20,29,1
+          Style: Caption,NanumMyeongjo,27,&H00FFFFFF,&H00FFFFFF,&H00151515,&H70000000,-1,0,0,0,100,100,0,0,1,1.5,1,5,30,30,0,1
+          [Events]
+          Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
+          '''
+          def ts(t):
+              n=round(t*100)
+              return f'{n//360000}:{n//6000%60:02}:{n//100%60:02}.{n%100:02}'
+          out=[header]
+          def line(a,b,style,txt,layer=0):
+              out.append(f'Dialogue: {layer},{ts(a)},{ts(b)},{style},,0,0,0,,{txt}\n')
+          line(0,10,'Label','유기된 후')
+          for i in range(150):
+              t=i/fps
+              elapsed=int(t if t<6.8 else 6.8+max(0,min(1,(t-6.8)/1.2))*593.2+max(0,t-8))
+              line(t,(i+1)/fps,'Clock',f'{elapsed//3600}:{elapsed//60%60:02}:{elapsed%60:02}')
+          bs=chr(92)
+          center='{'+bs+'pos(270,450)}'
+          yellow='{'+bs+'c&H0067DAFF&}'
+          white='{'+bs+'c&H00FFFFFF&}'
+          line(0,3,'Caption',center+'만약 반려견을'+bs+'N'+yellow+'깊은 산속에 유기한다면?'+white,1)
+          line(3,6.8,'Caption',center+'멀어지는 자동차를'+bs+'N'+'필사적으로 따라갑니다.',1)
+          line(8,10,'Caption',center+'아직 그 자리를 떠나지 못합니다.',1)
+          pathlib.Path('out/timeline.ass').write_text(''.join(out),encoding='utf-8')
+          # Synthetic ambience for the technical pilot, no music or voice.
+          random.seed(25);rate=44100;data=array.array('h');wind=0;enginephase=0
+          for i in range(rate*10):
+              t=i/rate
+              wind=.996*wind+.004*random.uniform(-1,1)
+              enginephase+=2*math.pi*(48+min(4,t)*8)/rate
+              vol=.12*math.exp(-max(0,t-2)*.65)
+              motor=vol*(math.sin(enginephase)+.3*math.sin(enginephase*2)+.14*math.sin(enginephase*3))
+              step=0
+              if .8<t<4.7:
+                  p=((t-.8)*4.4)%1
+                  step=.045*math.exp(-p*28)*random.uniform(-1,1)
+              v=wind*.40+motor+step
+              data.append(int(max(-1,min(1,v))*32767))
+          with wave.open('out/ambience.wav','wb') as w:
+              w.setnchannels(1);w.setsampwidth(2);w.setframerate(rate);w.writeframes(data.tobytes())
+          PY
+      - name: Assemble and verify pilot
+        run: |
+          ffmpeg -v error -y -framerate 15 -start_number 1 -i frames/f_%04d.png -i out/ambience.wav -vf "ass=out/timeline.ass" -c:v libx264 -preset fast -crf 20 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart -shortest out/whatif_dog_blender_pilot.mp4
+          ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration,size -of json out/whatif_dog_blender_pilot.mp4 > out/video_info.json
+          ffmpeg -v error -ss 1 -i out/whatif_dog_blender_pilot.mp4 -frames:v 1 out/preview.jpg
+          cat out/video_info.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: whatif-dog-blender-pilot
+          path: out/
+          retention-days: 7
