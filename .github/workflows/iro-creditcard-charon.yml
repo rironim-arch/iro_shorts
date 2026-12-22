@@ -1,0 +1,81 @@
+name: IRO 경제 릴스 - 신용카드 Charon
+on:
+  push:
+    paths: ['.github/workflows/iro-creditcard-charon.yml']
+  workflow_dispatch:
+    inputs:
+      existing_gemini_api_approved:
+        description: '기존 Gemini API 사용 승인 (fal 및 다른 유료 서비스 사용 안 함)'
+        type: boolean
+        required: true
+        default: false
+      narration:
+        description: '한국어 내레이션 대사'
+        type: string
+        required: true
+        default: '신용카드'
+permissions:
+  contents: read
+jobs:
+  tts:
+    if: ${{ github.event_name == 'push' || inputs.existing_gemini_api_approved == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      NARRATION: |-
+        당신이 식당에서 신용카드로 십만 원을 결제했습니다.
+        그런데 가맹점 수수료가 일 퍼센트라면 식당 사장님이 받는 돈은 구만 구천 원. 나머지 천 원은 카드 결제 수수료가 됩니다.
+        하지만 카드회사는 결제 수수료만으로 돈을 버는 것이 아닙니다.
+        연회비, 유이자 할부, 현금서비스, 카드론에서도 수익을 얻습니다.
+        그리고 리볼빙이라는 결제 방식도 있습니다.
+        이번 달 카드값 백만 원 중 십만 원만 갚고 구십만 원을 다음 달로 넘겼다고 가정해 보겠습니다.
+        수수료율이 연 십팔 퍼센트라면 삼십 일 동안 약 만 삼천삼백 원의 수수료가 붙습니다.
+        다음 달에도 카드로 백만 원을 사용했다면 전체 상환 대상 금액은 약 백구십일만 삼천 원. 십만 원을 갚았는데도 오히려 빚이 늘어난 것입니다.
+        물론 카드회사도 할인 혜택과 포인트, 자금 조달 비용, 운영비와 연체 손실 등을 부담합니다.
+        결제 수수료가 전부 순이익은 아니라는 뜻입니다.
+        기억하세요. 카드값을 다음 달로 미루는 것은 지출을 줄이는 것이 아닙니다. 미래의 월급을 미리 사용하는 것입니다.
+    steps:
+      - name: Generate Charon narration directly (one request only)
+        run: |
+          python - <<'PY'
+          import os, json, urllib.request, urllib.error, base64, pathlib, wave
+          key = os.environ.get("GEMINI_API_KEY")
+          if not key:
+              raise SystemExit("GEMINI_API_KEY is missing")
+          script = os.environ["NARRATION"].strip()
+          if not script or len(script)>1500:
+              raise SystemExit("Narration must contain 1-1500 characters")
+          payload = {"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Natural Korean male documentary narrator. Clear, sophisticated, lively but composed. Read exactly the supplied text, no additions. Natural pace, clear numbers, no exaggerated pauses."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Charon"}]}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+          try:
+              with urllib.request.urlopen(req,timeout=90) as resp:
+                  result=json.load(resp)
+          except urllib.error.HTTPError as e:
+              raise SystemExit("Gemini HTTP "+str(e.code)+"; stopped without retry or paid fallback")
+          audio=[c for s in result.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+          if not audio:
+              raise SystemExit("No audio returned; stopped without retry")
+          raw=base64.b64decode(audio[-1]["data"])
+          out=pathlib.Path("out");out.mkdir(exist_ok=True)
+          p=out/"charon_original.wav"
+          if raw.startswith(b"RIFF"):
+              p.write_bytes(raw)
+          else:
+              with wave.open(str(p),"wb") as w:
+                  w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(raw)
+          with wave.open(str(p),"rb") as w:
+              if not w.getnframes():raise SystemExit("Empty audio")
+              print("Original duration:",w.getnframes()/w.getframerate())
+          (out/"script.txt").write_text(script,encoding="utf-8")
+          PY
+      - name: Apply 1.25x speed without BGM
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+          ffmpeg -v error -i out/charon_original.wav -af atempo=1.25 -c:a pcm_s16le out/charon_125.wav
+          ffmpeg -v error -i out/charon_125.wav -c:a libmp3lame -b:a 128k out/charon_125.mp3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iro-creditcard-charon
+          path: out/
+          retention-days: 7
