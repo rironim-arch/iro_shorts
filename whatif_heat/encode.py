@@ -174,13 +174,13 @@ WrapStyle: 2
 ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Label,Noto Sans CJK KR,20,&H00FFFFFF,&H00FFFFFF,&H00201916,&H80201916,-1,0,0,0,100,100,0,0,1,1.8,0,7,28,28,103,1
-Style: Clock,Noto Serif CJK KR,51,&H004ADFFF,&H00FFFFFF,&H00201916,&H80201916,-1,0,0,0,100,100,0,0,1,2.4,0,7,28,28,126,1
-Style: Absolute,Noto Sans CJK KR,22,&H00FFFFFF,&H00FFFFFF,&H00201916,&H80201916,-1,0,0,0,100,100,0,0,1,1.8,0,7,29,29,189,1
-Style: Small,Noto Sans CJK KR,16,&H00FFFFFF,&H00FFFFFF,&H00201916,&H80201916,0,0,0,0,100,100,0,0,1,1.3,0,9,28,28,103,1
-Style: Metric,Noto Sans CJK KR,18,&H00FFFFFF,&H00FFFFFF,&H00201916,&H80201916,-1,0,0,0,100,100,0,0,1,1.6,0,7,29,29,225,1
+Style: Label,Noto Sans CJK KR,24,&H00FFFFFF,&H00FFFFFF,&H00201916,&H80201916,-1,0,0,0,100,100,0,0,1,1.8,0,7,28,28,103,1
+Style: Clock,Noto Serif CJK KR,62,&H004ADFFF,&H00FFFFFF,&H00201916,&H80201916,-1,0,0,0,100,100,0,0,1,2.4,0,7,28,28,133,1
+Style: Absolute,Noto Sans CJK KR,26,&H00FFFFFF,&H00FFFFFF,&H00201916,&H80201916,-1,0,0,0,100,100,0,0,1,1.8,0,7,29,29,205,1
+Style: Small,Noto Sans CJK KR,18,&H00FFFFFF,&H00FFFFFF,&H00201916,&H80201916,0,0,0,0,100,100,0,0,1,1.3,0,9,28,28,103,1
+Style: Metric,Noto Sans CJK KR,22,&H00FFFFFF,&H00FFFFFF,&H00201916,&H80201916,-1,0,0,0,100,100,0,0,1,1.6,0,7,29,29,240,1
 Style: Caption,Noto Sans CJK KR,29,&H00FFFFFF,&H00FFFFFF,&H00201916,&H80201916,-1,0,0,0,100,100,0,0,1,2.8,0,5,25,25,0,1
-Style: Cover,Noto Sans CJK KR,52,&H00FFFFFF,&H00FFFFFF,&H00201916,&H80201916,-1,0,0,0,100,100,0,0,1,4,1,5,25,25,0,1
+Style: Cover,Noto Sans CJK KR,64,&H00FFFFFF,&H00FFFFFF,&H00201916,&H80201916,-1,0,0,0,100,100,0,0,1,4,1,5,25,25,0,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
@@ -205,10 +205,10 @@ for i in range(12):
   st=off[i]+(a-B[i])/tempos[i];en=off[i]+(b-B[i])/tempos[i]
   if k==0:st=max(.1,st-.15)
   if k==len(CAP[i])-1:en=9.85
-  size=25 if max(len(p),len(q))>18 else 28
+  size=32 if max(len(p),len(q))>18 else 36
   ass+=event(st,en,'Caption',r'{\pos(270,570)\fad(90,85)\fs'+str(size)+'}'+p+r'\N{\c&H004ADFFF&}'+q)
  (ROOT/f'cap_{i:02d}.ass').write_text(ass,encoding='utf-8')
-(ROOT/'cover.ass').write_text(header+event(0,5,'Cover',r'{\pos(270,548)}지구 기온이\N{\c&H004ADFFF&}5℃ 올라간다면?'),encoding='utf-8')
+(ROOT/'cover.ass').write_text(header+event(0,5,'Cover',r'{\pos(270,548)}지구 평균기온이\N{\c&H004ADFFF&}5℃ 올라간다면?'),encoding='utf-8')
 print('CAPTIONS READY',flush=True)
 if os.getenv('AUDIO_ONLY'):raise SystemExit(0)
 # Render cover from actual first-scene frame before waiting on full export.
