@@ -1,0 +1,70 @@
+name: WHAT IF - AI and work - Gemini Charon narration only
+on:
+  push:
+    branches: ['whatif-ai-work-20261224']
+    paths: ['.github/workflows/whatif-ai-work-charon-20261224.yml']
+permissions:
+  contents: read
+jobs:
+  tts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      NARRATION: |-
+        오늘부터 회사에 출근하지 않아도 됩니다. 인공지능과 로봇이 인간의 노동을 대신하기 시작했습니다. 그런데 다음 달부터 월급도 들어오지 않습니다.
+        
+        공장은 로봇이 운영하고, 식당에서는 인공지능이 요리합니다. 물건은 계속 생산되지만, 직장을 잃은 사람들은 물건을 살 돈이 부족해집니다.
+        
+        출근길의 교통체증은 사라집니다. 사무실은 텅 비고, 직장인으로 가득했던 상권은 쇠퇴하기 시작합니다. 하지만 대출금과 월세는 여전히 내야 합니다.
+        
+        정부는 새로운 경제제도를 고민합니다. 인공지능 기업의 이익에 세금을 부과하고, 이를 국민의 기본소득으로 지급하는 방안이 등장합니다.
+        
+        국민연금과 건강보험도 변화합니다. 월급을 기준으로 운영되던 사회보장제도는 새로운 재원을 찾아야 합니다.
+        
+        노동비용이 줄어들면서 공산품의 가격은 저렴해질 수 있습니다. 하지만 좋은 위치의 아파트와 토지는 여전히 한정되어 있습니다.
+        
+        새로운 계급이 등장합니다. 인공지능을 소유한 사람과 인공지능이 벌어들인 수익에 의존하는 사람. 직업보다 자산의 소유 여부가 중요해집니다.
+        
+        학교도 달라집니다. 좋은 직장에 취업하기 위한 교육보다 창의력, 인간관계, 자기 삶을 설계하는 능력이 중요해집니다.
+        
+        경제적 안정이 보장된 사람들은 운동하고, 여행하고, 가족과 시간을 보냅니다. 한때 부자들만 누렸던 여유가 더 많은 사람에게 주어질 수도 있습니다.
+        
+        하지만 자유로운 시간이 모두에게 행복을 가져다주는 것은 아닙니다. 어떤 사람은 새로운 꿈을 찾고, 어떤 사람은 자신이 필요 없는 존재라고 느낍니다.
+        
+        서른 살이었던 주인공은 어느덧 쉰 살이 되었습니다. 그의 자녀들은 평생 직장에 출근하지 않아도 살아갈 수 있는 세상을 마주합니다.
+        
+        인간은 수천 년 동안 먹고살기 위해 일했습니다. 그리고 마침내, 일하지 않아도 살아갈 수 있는 시대가 찾아옵니다. 그렇다면 여러분은 돈을 벌기 위한 노동이 사라진 세상에서, 무엇을 위해 살아가시겠습니까?
+    steps:
+      - name: Generate Charon narration (one existing Gemini API request only)
+        run: |
+          python - <<'PY'
+          import os,json,urllib.request,urllib.error,base64,pathlib,wave
+          key=os.environ.get("GEMINI_API_KEY")
+          if not key: raise SystemExit("GEMINI_API_KEY is missing")
+          script=os.environ["NARRATION"].strip()
+          if not script or len(script)>1500: raise SystemExit("Invalid narration size")
+          payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the supplied Korean text, no additions. Natural Korean male cinematic documentary narrator, clear, moderately lively, articulate numbers, restrained tension. Each paragraph is a different scene; leave a clear natural pause after each paragraph of about 0.9 seconds. No music or effects."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Charon"}]}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+          try:
+              with urllib.request.urlopen(req,timeout=150) as resp: result=json.load(resp)
+          except urllib.error.HTTPError as e:
+              raise SystemExit("Gemini HTTP "+str(e.code)+"; stopped without retry or paid fallback")
+          audio=[c for s in result.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+          if not audio: raise SystemExit("No audio returned; stopped without retry")
+          raw=base64.b64decode(audio[-1]["data"])
+          out=pathlib.Path("out");out.mkdir(exist_ok=True);p=out/"charon_original.wav"
+          if raw.startswith(b"RIFF"):p.write_bytes(raw)
+          else:
+              with wave.open(str(p),"wb") as w:
+                  w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(raw)
+          with wave.open(str(p),"rb") as w:
+              if not w.getnframes():raise SystemExit("Empty audio")
+              print("Duration:",w.getnframes()/w.getframerate())
+          (out/"script.txt").write_text(script,encoding="utf-8")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whatif-ai-work-charon-voice
+          path: out/
+          retention-days: 3
