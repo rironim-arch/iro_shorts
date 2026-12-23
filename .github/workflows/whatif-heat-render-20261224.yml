@@ -28,7 +28,7 @@ jobs:
           mkdir -p whatif_heat/build
           export CHARON_WAV="$(find "$PWD/whatif_heat/voice" -name charon_original.wav -print -quit)"
           test -s "$CHARON_WAV"
-          AUDIO_ONLY=1 OPENBLAS_NUM_THREADS=1 python whatif_heat/encode.py
+          HEAT_OUT="$PWD/whatif_heat/out" AUDIO_ONLY=1 OPENBLAS_NUM_THREADS=1 python whatif_heat/encode.py
       - uses: actions/upload-artifact@v4
         with:
           name: heat-audio-captions
@@ -100,6 +100,7 @@ jobs:
           path: audio
       - name: Assemble and validate
         run: |
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
           mkdir -p output
           for i in $(seq -w 0 11); do echo "file '$PWD/clips/clip_$i.mp4'"; done > concat.txt
           ffmpeg -v error -y -f concat -safe 0 -i concat.txt -i audio/mix.wav -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -ar 48000 -t 120 -movflags +faststart output/whatif_heat_5C_voxel_FHD.mp4
