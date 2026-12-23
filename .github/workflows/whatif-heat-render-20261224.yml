@@ -1,0 +1,113 @@
+name: WHAT IF +5C - Blender FHD render
+on:
+  push:
+    branches: ['whatif-heat-20261224']
+    paths: ['.github/workflows/whatif-heat-render-20261224.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: whatif-heat-charon-voice
+          run-id: 51387546647
+          github-token: ${{ github.token }}
+          path: whatif_heat/voice
+      - name: Prepare narration, original Foley, and captions
+        run: |
+          pip install numpy scipy
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+          mkdir -p whatif_heat/build
+          export CHARON_WAV="$(find "$PWD/whatif_heat/voice" -name charon_original.wav -print -quit)"
+          test -s "$CHARON_WAV"
+          AUDIO_ONLY=1 OPENBLAS_NUM_THREADS=1 python whatif_heat/encode.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heat-audio-captions
+          path: |
+            whatif_heat/build/mix.wav
+            whatif_heat/build/narration.wav
+            whatif_heat/build/ambience.wav
+            whatif_heat/build/action.wav
+            whatif_heat/build/cap_*.ass
+            whatif_heat/build/cover.ass
+          retention-days: 3
+  render:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        scene: [0,1,2,3,4,5,6,7,8,9,10,11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: heat-audio-captions
+          path: whatif_heat/build
+      - name: Install Blender and renderer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender ffmpeg fonts-noto-cjk xvfb xauth
+          blender -b --version
+      - name: Render native 1080x1920, 24 fps
+        env:
+          SCENES: ${{ matrix.scene }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          LP_NUM_THREADS: '4'
+        run: |
+          xvfb-run -a blender -b --factory-startup -t 4 --python whatif_heat/render.py
+          i=$(printf "%02d" "$SCENES")
+          test "$(find whatif_heat/build/frames/$i -name 'f_*.jpg' | wc -l)" -eq 240
+      - name: Encode and burn caption layer
+        env:
+          SCENE: ${{ matrix.scene }}
+        run: |
+          i=$(printf "%02d" "$SCENE")
+          mkdir -p clips
+          ffmpeg -v error -y -filter_threads 1 -framerate 24 -i "whatif_heat/build/frames/$i/f_%04d.jpg" -frames:v 240 -vf "eq=saturation=1.10:contrast=1.016,ass=whatif_heat/build/cap_$i.ass" -an -c:v libx264 -threads 4 -preset veryfast -crf 17 -pix_fmt yuv420p "clips/clip_$i.mp4"
+          if [ "$SCENE" = "0" ]; then
+            ffmpeg -v error -y -i "whatif_heat/build/frames/00/f_0030.jpg" -vf 'eq=saturation=1.1:contrast=1.016,ass=whatif_heat/build/cover.ass' -frames:v 1 -q:v 2 clips/whatif_heat_5C_cover.jpg
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heat-clip-${{ matrix.scene }}
+          path: clips/*
+          retention-days: 3
+  assemble:
+    needs: [prepare,render]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: heat-clip-*
+          merge-multiple: true
+          path: clips
+      - uses: actions/download-artifact@v4
+        with:
+          name: heat-audio-captions
+          path: audio
+      - name: Assemble and validate
+        run: |
+          mkdir -p output
+          for i in $(seq -w 0 11); do echo "file '$PWD/clips/clip_$i.mp4'"; done > concat.txt
+          ffmpeg -v error -y -f concat -safe 0 -i concat.txt -i audio/mix.wav -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -ar 48000 -t 120 -movflags +faststart output/whatif_heat_5C_voxel_FHD.mp4
+          cp clips/whatif_heat_5C_cover.jpg output/
+          ffprobe -v error -show_entries stream=width,height,r_frame_rate,duration,nb_frames -show_entries format=duration -of json output/whatif_heat_5C_voxel_FHD.mp4
+          ffmpeg -v error -i output/whatif_heat_5C_voxel_FHD.mp4 -f null -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whatif-heat-5C-final
+          path: output/*
+          retention-days: 3
