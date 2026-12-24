@@ -1,0 +1,94 @@
+name: WHAT IF - No sleep - native FHD 120s
+on:
+  workflow_dispatch:
+  push:
+    branches: [whatif-nosleep-20261224]
+    paths: ['.github/workflows/whatif-nosleep-full-20261224.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: whatif-nosleep-fhd-20261224
+  cancel-in-progress: false
+jobs:
+  scenes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        scene: [0,1,2,3,4,5,6,7,8,9,10,11]
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      IRO_WIDTH: "1080"
+      IRO_HEIGHT: "1920"
+      IRO_SCENE: ${{ matrix.scene }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender and free video tooling
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg fonts-nanum
+          mkdir -p frames out clip
+          blender --version | head -1
+      - name: Render original 24fps scene
+        run: |
+          set -euo pipefail
+          xvfb-run -a blender -b --factory-startup -t 4 --python-exit-code 1 --python blender/whatif_nosleep_full.py >out/render.log 2>&1 || (tail -100 out/render.log; exit 1)
+          tail -20 out/render.log
+          python -c 'import os,glob; d=[6,5,8,12,12,13,6,8,11,11,14,14]; assert len(glob.glob("frames/f_*.png"))==24*d[int(os.environ["IRO_SCENE"])]'
+      - name: Overlay timeline and summary captions at original resolution
+        run: |
+          set -euo pipefail
+          python blender/whatif_nosleep_finish.py
+          n=$(printf '%02d' "$IRO_SCENE")
+          ffmpeg -v error -y -framerate 24 -start_number 1 -i frames/f_%04d.png -vf "ass=out/timeline.ass" -c:v libx264 -preset fast -crf 20 -pix_fmt yuv420p -r 24 -an -movflags +faststart "clip/scene_${n}.mp4"
+          if [ "$IRO_SCENE" = "1" ]; then ffmpeg -v error -y -i frames/f_0040.png -vf "ass=out/cover.ass" -frames:v 1 clip/cover.jpg; fi
+          ffprobe -v error -show_entries format=duration -show_entries stream=width,height,r_frame_rate "clip/scene_${n}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nosleep-fhd-scene-${{ matrix.scene }}
+          path: clip/
+          retention-days: 3
+          if-no-files-found: error
+  assemble:
+    needs: scenes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nosleep-fhd-scene-*
+          path: clips
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: whatif-nosleep-charon-voice
+          path: voice
+          run-id: 51544174870
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Combine 120s and original narration
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          mkdir -p final
+          cp clips/cover.jpg final/cover.jpg
+          test "$(find clips -name 'scene_*.mp4' | wc -l)" -eq 12
+          test -f voice/charon_original.wav
+          python blender/whatif_nosleep_finish.py voice
+          for f in clips/scene_*.mp4; do printf "file '%s/%s'\n" "$PWD" "$f"; done > playlist.txt
+          ffmpeg -v error -y -f concat -safe 0 -i playlist.txt -c copy silent.mp4
+          ffmpeg -v error -y -i silent.mp4 -i voice/charon_115.wav -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 160k -ar 48000 -ac 1 -movflags +faststart -shortest final/whatif_nosleep_120s_fhd.mp4
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames -of json final/whatif_nosleep_120s_fhd.mp4 | tee final/video_info.json
+          python -c 'import json; j=json.load(open("final/video_info.json")); v=next(s for s in j["streams"] if "width" in s); assert v["width"]==1080 and v["height"]==1920 and v["r_frame_rate"]=="24/1" and int(v["nb_frames"])==2880 and abs(float(j["format"]["duration"])-120)<.15; assert any(s["codec_name"]=="aac" for s in j["streams"])'
+          ffmpeg -v error -y -i final/whatif_nosleep_120s_fhd.mp4 -vf "fps=1/10,scale=216:384,tile=4x3" -frames:v 1 final/preview.jpg
+          cp voice/script.txt final/narration_script.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whatif-nosleep-120s-fhd-final
+          path: final/
+          retention-days: 7
+          if-no-files-found: error
