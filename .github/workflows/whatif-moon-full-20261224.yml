@@ -31,6 +31,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg fonts-nanum
           mkdir -p frames out clip
+          python -m py_compile blender/whatif_moon_full.py
           blender --version | head -1
       - name: Render original 24fps scene
         run: |
@@ -38,7 +39,7 @@ jobs:
           xvfb-run -a blender -b --factory-startup -t 4 --python-exit-code 1 --python blender/whatif_moon_full.py >out/render.log 2>&1 || (tail -100 out/render.log; exit 1)
           tail -20 out/render.log
           python -c 'import os,glob; d=[10]*9; assert len(glob.glob("frames/f_*.png"))==24*d[int(os.environ["IRO_SCENE"])]'
-      - name: Overlay timeline and summary captions at original resolution
+      - name: Encode preview scene at original resolution
         run: |
           set -euo pipefail
           n=$(printf '%02d' "$IRO_SCENE")
