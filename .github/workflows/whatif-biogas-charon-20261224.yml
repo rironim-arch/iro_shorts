@@ -1,0 +1,70 @@
+name: WHAT IF - biogas scenario - Gemini Charon narration
+on:
+  push:
+    branches: ['whatif-biogas-20261224']
+    paths: ['.github/workflows/whatif-biogas-charon-20261224.yml']
+permissions:
+  contents: read
+jobs:
+  tts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      NARRATION: |-
+        방금 당신이 변기에 내려보낸 것. 만약 그것이 석유만큼 값진 연료가 된다면, 세상은 어떻게 변할까요?
+        
+        첫날. 하수처리장이 거대한 에너지 생산시설로 주목받습니다. 지금까지 돈을 들여 처리했던 배설물이 돈을 벌어주는 자원으로 바뀝니다.
+        
+        일주일 후. 기업들은 직원들의 화장실 이용을 장려합니다. 백화점과 대형마트는 화장실을 이용하는 고객에게 포인트까지 지급합니다.
+        
+        한 달 후. 폐지보다 개똥이 더 비싸집니다. 폐지를 줍던 사람들이 이제는 개똥을 주우러 다닙니다.
+        
+        강아지가 볼일을 보는 순간, 집게와 수거통을 든 사람들이 몰려듭니다. 덕분에 전국의 골목길과 공원은 놀라울 정도로 깨끗해집니다.
+        
+        6개월 후. 진짜 에너지 부자들이 등장합니다. 바로 소와 돼지를 키우는 축산농가입니다. 개똥은 일일이 수거해야 하지만, 가축분뇨는 축사에서 대량으로 확보할 수 있습니다.
+        
+        고기와 우유를 판매하던 농장들이 전기와 가스까지 판매하기 시작합니다.
+        
+        1년 후. 아파트마다 공동 바이오가스 생산시설이 들어섭니다. 주민들의 배설물로 벌어들인 수익만큼 관리비가 줄어듭니다. 공중화장실은 호텔처럼 쾌적하게 바뀝니다.
+        
+        3년 후. 악취 때문에 기피하던 축산단지가 에너지 산업의 중심지가 됩니다. 분뇨 수거 업체와 바이오가스 발전기업에 막대한 투자금이 몰립니다.
+        
+        5년 후. 가축을 많이 키우는 나라들도 에너지 시장에서 영향력을 키웁니다. 가축 전염병은 식량 문제를 넘어 에너지 공급 위기로 이어질 수도 있습니다.
+        
+        10년 후. 분뇨로 생산한 에너지가 자동차를 움직이고, 가정의 난방에 사용되며, 도시의 가로등을 밝힙니다. 물론 모든 석유를 대체할 수는 없으며, 메탄가스 누출을 관리하는 것도 중요합니다.
+        
+        그런데 놀랍게도 이 이야기의 일부는 이미 현실입니다. 우리나라와 독일, 덴마크 등에서는 분뇨로 전기와 난방 에너지를 생산하고 있습니다. 똥이 새로운 부의 상징이 되자, 가상의 명품기업 루이비똥은 사상 최고 주가를 기록합니다. 이제 똥값이라는 말은 최고의 칭찬이 됩니다.
+    steps:
+      - name: Generate Charon narration (one existing Gemini API request only)
+        run: |
+          python - <<'PY'
+          import os,json,urllib.request,urllib.error,base64,pathlib,wave
+          key=os.environ.get("GEMINI_API_KEY")
+          if not key: raise SystemExit("GEMINI_API_KEY is missing")
+          script=os.environ["NARRATION"].strip()
+          if not script or len(script)>1500: raise SystemExit("Invalid narration size")
+          payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the supplied Korean text, no additions. Natural Korean male cinematic documentary narrator, clear, moderately lively, articulate numbers, restrained tension. Each paragraph is a different scene; leave a clear natural pause after each paragraph of about 0.9 seconds. The final line is witty and slightly playful, but keep the documentary tone. No music or effects."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Charon"}]}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+          try:
+              with urllib.request.urlopen(req,timeout=150) as resp: result=json.load(resp)
+          except urllib.error.HTTPError as e:
+              raise SystemExit("Gemini HTTP "+str(e.code)+"; stopped without retry or paid fallback")
+          audio=[c for s in result.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+          if not audio: raise SystemExit("No audio returned; stopped without retry")
+          raw=base64.b64decode(audio[-1]["data"])
+          out=pathlib.Path("out");out.mkdir(exist_ok=True);p=out/"charon_original.wav"
+          if raw.startswith(b"RIFF"):p.write_bytes(raw)
+          else:
+              with wave.open(str(p),"wb") as w:
+                  w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(raw)
+          with wave.open(str(p),"rb") as w:
+              if not w.getnframes():raise SystemExit("Empty audio")
+              print("Duration:",w.getnframes()/w.getframerate())
+          (out/"script.txt").write_text(script,encoding="utf-8")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whatif-biogas-charon-voice
+          path: out/
+          retention-days: 3
