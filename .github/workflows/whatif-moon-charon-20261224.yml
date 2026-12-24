@@ -1,0 +1,64 @@
+name: WHAT IF - Moon approach scenario - Gemini Charon narration
+on:
+  push:
+    branches: ['whatif-nosleep-20261224']
+    paths: ['.github/workflows/whatif-moon-charon-20261224.yml']
+permissions:
+  contents: read
+jobs:
+  tts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      NARRATION: |-
+        어느 날, 퇴근길에 하늘을 올려다본 당신. 평소와 다름없는 밤이지만, 달이 지구를 향해 가까워지기 시작합니다. 아직 아무도 다가올 재앙을 알지 못합니다.
+        
+        달은 평소보다 두 배 가까이 커집니다. 사람들은 거대한 달을 배경으로 사진을 찍습니다. 하지만 바다에 작용하는 달의 조석력은 이미 평소의 약 일곱 배에 달합니다.
+        
+        밀물이 반복될 때마다 해안 도시가 물에 잠깁니다. 지하주차장이 침수되고 도로가 사라집니다. 당신의 휴대전화에도 긴급 대피 문자가 도착합니다.
+        
+        당신은 가족을 태우고 내륙으로 향합니다. 하지만 고속도로는 대피 차량으로 가득합니다. 주유소에는 기름을 구하려는 사람들이 몰려듭니다.
+        
+        달의 조석력은 평소의 약 사백오십사 배. 발전 시설과 물류 시설이 피해를 입고, 도시의 불빛이 하나둘 꺼집니다. 마트에서는 식량과 생수가 사라집니다.
+        
+        하늘을 뒤덮은 거대한 달. 강력한 조석력은 바다뿐만 아니라 지구의 지각까지 변형시킵니다. 당신은 가족의 손을 잡고 대피소로 향합니다.
+        
+        달은 로슈 한계에 접근합니다. 지구의 강력한 조석력을 견디지 못한 달은 서서히 변형되고, 거대한 암석 덩어리로 부서질 수 있습니다.
+        
+        수많은 암석 파편이 지구 주변을 돌기 시작합니다. 일부는 대기권으로 떨어지고, 밤하늘은 거대한 불빛으로 물듭니다. 인류의 생존마저 위협받습니다.
+        
+        만약 당신이 살아남는다면, 달 대신 토성처럼 거대한 고리를 마주할지도 모릅니다. 인류가 본 가장 아름답고도 비극적인 하늘. 다행히 현실의 달은 매년 약 삼 점 팔 센티미터씩 지구에서 멀어지고 있습니다.
+    steps:
+      - name: Generate Charon narration (one existing Gemini API request only)
+        run: |
+          python - <<'PY'
+          import os,json,urllib.request,urllib.error,base64,pathlib,wave
+          key=os.environ.get("GEMINI_API_KEY")
+          if not key: raise SystemExit("GEMINI_API_KEY is missing")
+          script=os.environ["NARRATION"].strip()
+          if not script or len(script)>1500: raise SystemExit("Invalid narration size")
+          payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the supplied Korean text, no additions. Natural Korean male cinematic documentary narrator, clear, moderately lively, articulate numbers, restrained tension. Each paragraph is a different scene; leave a clear natural pause after each paragraph of about 0.9 seconds. The ending should sound thoughtful and reflective. Keep a brisk, natural pacing, around 98 seconds total before 1.15x tempo adjustment. No music or effects."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Charon"}]}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+          try:
+              with urllib.request.urlopen(req,timeout=150) as resp: result=json.load(resp)
+          except urllib.error.HTTPError as e:
+              raise SystemExit("Gemini HTTP "+str(e.code)+"; stopped without retry or paid fallback")
+          audio=[c for s in result.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+          if not audio: raise SystemExit("No audio returned; stopped without retry")
+          raw=base64.b64decode(audio[-1]["data"])
+          out=pathlib.Path("out");out.mkdir(exist_ok=True);p=out/"charon_original.wav"
+          if raw.startswith(b"RIFF"):p.write_bytes(raw)
+          else:
+              with wave.open(str(p),"wb") as w:
+                  w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(raw)
+          with wave.open(str(p),"rb") as w:
+              if not w.getnframes():raise SystemExit("Empty audio")
+              print("Duration:",w.getnframes()/w.getframerate())
+          (out/"script.txt").write_text(script,encoding="utf-8")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whatif-moon-charon-voice
+          path: out/
+          retention-days: 3
