@@ -1,0 +1,37 @@
+name: Real asset moon test
+on:
+  push:
+    branches: [whatif-nosleep-20261224]
+    paths: ['.github/workflows/moon-real-assets.yml']
+jobs:
+  sample:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y blender xvfb xauth ffmpeg
+          curl -fL --retry 2 https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_4k.jpg -o moon.jpg
+          python - <<'PY'
+          import json, urllib.request
+          a=json.load(urllib.request.urlopen('https://api.polyhaven.com/assets?t=hdris'))
+          names=[n for n,v in a.items() if 'urban' in v.get('categories',[]) and ('night' in n or 'evening' in n)]
+          assert names, 'No urban night HDRI'
+          for n in names:
+           f=json.load(urllib.request.urlopen('https://api.polyhaven.com/files/'+n))
+           try: url=f['hdri']['4k']['hdr']['url']
+           except KeyError: continue
+           urllib.request.urlretrieve(url,'city.hdr')
+           print('Poly Haven asset:',n,url)
+           break
+          PY
+          test -s city.hdr
+          xvfb-run -a blender -b --factory-startup -t 4 --python-exit-code 1 --python blender/moon_real_asset_test.py
+          ffmpeg -v error -framerate 24 -i frames/f_%04d.png -c:v libx264 -pix_fmt yuv420p -crf 19 -movflags +faststart moon_real_assets.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moon-real-assets
+          path: moon_real_assets.mp4
