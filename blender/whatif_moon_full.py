@@ -102,7 +102,6 @@ def city(empty=False):
                     box('window',(x-side*3.16,y+q,floor+.4),(.07,1.15,.85),lit if (floor+k)%5==0 and not empty else glass)
             box('street pole',(side*4.2,y,1.7),(.07,.07,3.4),dark)
             box('street light',(side*4.0,y,3.4),(.55,.23,.13),lit)
-def room(w=13,l=15):
 dist=[384400,200000,100000,70000,50000,30000,18000]
 def key(o,p,a,b):
     setattr(o,p,a);o.keyframe_insert(data_path=p,frame=1)
