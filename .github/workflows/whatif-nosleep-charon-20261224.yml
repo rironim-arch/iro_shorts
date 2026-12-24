@@ -1,0 +1,66 @@
+name: WHAT IF - No sleep scenario - Gemini Charon narration
+on:
+  push:
+    branches: ['whatif-nosleep-20261224']
+    paths: ['.github/workflows/whatif-nosleep-charon-20261224.yml']
+permissions:
+  contents: read
+jobs:
+  tts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      NARRATION: |-
+        만약 오늘부터 인간이 잠을 자지 않아도 건강하게 살아갈 수 있다면, 세상은 어떻게 변할까요?
+        
+        첫날. 새벽 세 시, 서른 살 직장인인 당신은 전혀 졸리지 않습니다. 게임을 하고, 영화를 보고, 운동까지 했는데도 출근 시간이 되려면 한참 남았습니다. 인생에 없던 여덟 시간이 생겼습니다.
+        
+        일주일 후. 도시에서 마감 시간이라는 개념이 사라지기 시작합니다. 백화점, 헬스장, 미용실까지 이십사 시간 영업을 시작합니다. 새벽 네 시에 삼겹살을 먹고, 새벽 다섯 시에 머리를 자르는 것이 일상이 됩니다.
+        
+        한 달 후. 침대와 매트리스의 수요가 급감합니다. 사람들은 침실을 취미방이나 개인 사무실로 개조합니다. 호텔도 잠을 자는 공간에서 휴식과 오락을 즐기는 공간으로 변합니다.
+        
+        육 개월 후. 기업들은 인간에게 주어진 새로운 여덟 시간에 주목합니다. 일부 기업은 하루 열여섯 시간 근무제를 제안하고, 노동자들은 거세게 반발합니다. 결국 잠잘 권리 대신 쉴 권리를 보장하는 것이 사회적 쟁점이 됩니다.
+        
+        일 년 후. 낮에는 회사원, 밤에는 배달기사. 하루에 두 개의 직업을 가진 사람들이 늘어납니다. 학생들의 사교육 경쟁도 새벽까지 이어집니다. 부모들은 이제 아이들에게 일찍 자라는 말 대신, 제발 공부 좀 그만하라는 말을 합니다.
+        
+        삼 년 후. 밤에도 멈추지 않는 도시. 전력 소비는 증가하고, 인공조명은 야생동물의 생태계를 위협합니다. 별이 보이는 조용한 밤은 점점 사치가 되어갑니다.
+        
+        오 년 후. 경제적 격차는 더욱 벌어질 수 있습니다. 부자들은 추가된 시간으로 여행하고, 운동하고, 새로운 경험을 즐깁니다. 반면 생활비가 부족한 사람들은 그 시간마저 노동에 사용합니다.
+        
+        십 년 후. 서른 살이었던 당신은 이제 마흔 살이 되었습니다. 하루 여덟 시간씩, 무려 이만 구천이백 시간. 약 삼 년 사 개월에 해당하는 활동 시간을 추가로 얻었습니다. 인류는 잠으로부터 해방되었습니다. 하지만 잠들지 않는 세상에서, 아무것도 하지 않을 자유는 오히려 더 귀해졌습니다.
+        
+        여러분이라면 하루에 주어진 또 다른 여덟 시간을 돈을 버는 데 사용하시겠습니까? 아니면 인생을 즐기는 데 사용하시겠습니까?
+    steps:
+      - name: Generate Charon narration (one existing Gemini API request only)
+        run: |
+          python - <<'PY'
+          import os,json,urllib.request,urllib.error,base64,pathlib,wave
+          key=os.environ.get("GEMINI_API_KEY")
+          if not key: raise SystemExit("GEMINI_API_KEY is missing")
+          script=os.environ["NARRATION"].strip()
+          if not script or len(script)>1500: raise SystemExit("Invalid narration size")
+          payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the supplied Korean text, no additions. Natural Korean male cinematic documentary narrator, clear, moderately lively, articulate numbers, restrained tension. Each paragraph is a different scene; leave a clear natural pause after each paragraph of about 0.9 seconds. The final question should sound thoughtful and reflective. Keep a brisk, natural pacing, around 135 seconds total before 1.15x tempo adjustment. No music or effects."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Charon"}]}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+          try:
+              with urllib.request.urlopen(req,timeout=150) as resp: result=json.load(resp)
+          except urllib.error.HTTPError as e:
+              raise SystemExit("Gemini HTTP "+str(e.code)+"; stopped without retry or paid fallback")
+          audio=[c for s in result.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+          if not audio: raise SystemExit("No audio returned; stopped without retry")
+          raw=base64.b64decode(audio[-1]["data"])
+          out=pathlib.Path("out");out.mkdir(exist_ok=True);p=out/"charon_original.wav"
+          if raw.startswith(b"RIFF"):p.write_bytes(raw)
+          else:
+              with wave.open(str(p),"wb") as w:
+                  w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(raw)
+          with wave.open(str(p),"rb") as w:
+              if not w.getnframes():raise SystemExit("Empty audio")
+              print("Duration:",w.getnframes()/w.getframerate())
+          (out/"script.txt").write_text(script,encoding="utf-8")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whatif-nosleep-charon-voice
+          path: out/
+          retention-days: 3
