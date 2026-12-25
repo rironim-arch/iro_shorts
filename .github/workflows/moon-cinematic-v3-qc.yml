@@ -30,7 +30,8 @@ jobs:
       - name: Install free rendering tools and compile check
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg
+          sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg python3-numpy
+          blender -b --factory-startup --python-exit-code 1 --python-expr 'import numpy; print(numpy.__version__)'
           python -m py_compile blender/moon_cinematic_assets_v3.py blender/moon_cinematic_qc_v3.py
       - name: Download and verify pinned NASA and Poly Haven assets
         run: |
