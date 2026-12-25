@@ -14,14 +14,14 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y blender xvfb xauth ffmpeg
-          curl -fL --retry 2 https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_4k.jpg -o moon.jpg
+          curl -fL --retry 2 https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_1k.jpg -o moon.jpg
           python - <<'PY'
           import json, urllib.request
-          a=json.load(urllib.request.urlopen('https://api.polyhaven.com/assets?t=hdris'))
-          names=[n for n,v in a.items() if 'urban' in v.get('categories',[]) and ('night' in n or 'evening' in n)]
+          a=json.load(urllib.request.urlopen(urllib.request.Request('https://api.polyhaven.com/assets?t=hdris',headers={'User-Agent':'IRO-Studio-Asset-Test/1.0'})))
+          names=sorted(a,key=lambda n: (not ('night' in n or 'evening' in n),not ('urban' in a[n].get('categories',[])),n))
           assert names, 'No urban night HDRI'
           for n in names:
-           f=json.load(urllib.request.urlopen('https://api.polyhaven.com/files/'+n))
+           f=json.load(urllib.request.urlopen(urllib.request.Request('https://api.polyhaven.com/files/'+n,headers={'User-Agent':'IRO-Studio-Asset-Test/1.0'})))
            try: url=f['hdri']['4k']['hdr']['url']
            except KeyError: continue
            urllib.request.urlretrieve(url,'city.hdr')
