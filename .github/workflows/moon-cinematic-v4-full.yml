@@ -1,0 +1,108 @@
+name: WHAT IF Moon V4 - nine scene FHD 90s
+on:
+  workflow_dispatch:
+  push:
+    branches: [whatif-nosleep-20261224]
+    paths: ['.github/workflows/moon-cinematic-v4-full.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: moon-cinematic-v4-full
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 9
+      matrix:
+        stage: [0,1,2,3,4,5,6,7,8]
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      XDG_CACHE_HOME: /tmp/iro-cache
+      IRO_STAGE: ${{ matrix.stage }}
+      IRO_W: "1080"
+      IRO_H: "1920"
+      IRO_SAMPLES: "12"
+      IRO_HDR_ROT: "3.9"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare free public runner and test Blender dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg fonts-nanum python3-numpy
+          blender -b --factory-startup --python-exit-code 1 --python-expr 'import numpy; print(numpy.__version__)'
+          python -m py_compile blender/moon_full_assets_v4.py blender/moon_full_v4.py blender/moon_full_finish_v4.py
+      - name: Fetch validated scene-specific public assets
+        run: |
+          set -euo pipefail
+          python blender/moon_full_assets_v4.py
+          file moon_new.tif
+      - name: Render scene preflight image
+        run: |
+          set -euo pipefail
+          IRO_FRAME=65 IRO_W=360 IRO_H=640 IRO_SAMPLES=8 xvfb-run -a blender -b --factory-startup -t 4 --python-exit-code 1 --python blender/moon_full_v4.py > preflight.log 2>&1 || (tail -80 preflight.log; exit 1)
+          test -s "fulltest_${IRO_STAGE}_65.png"
+      - name: Render all actual FHD 24fps frames
+        run: |
+          set -euo pipefail
+          xvfb-run -a blender -b --factory-startup -t 4 --python-exit-code 1 --python blender/moon_full_v4.py > render.log 2>&1 || (tail -100 render.log; exit 1)
+          python - <<'PY'
+          import glob,os
+          i=int(os.environ['IRO_STAGE']); d=[235,242,224,211,251,233,206,229,329][i]
+          assert len(glob.glob(f'frames_{i}/f_*.png'))==d
+          PY
+          tail -10 render.log
+          mkdir -p clip
+          n=$(printf '%02d' "$IRO_STAGE")
+          ffmpeg -v error -y -framerate 24 -start_number 1 -i "frames_${IRO_STAGE}/f_%04d.png" -c:v libx264 -preset fast -crf 19 -pix_fmt yuv420p -r 24 -an -movflags +faststart "clip/scene_${n}.mp4"
+          ffprobe -v error -show_entries stream=width,height,r_frame_rate,nb_frames -of json "clip/scene_${n}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moon-v4-full-scene-${{ matrix.stage }}
+          path: clip/
+          retention-days: 4
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: moon-v4-diagnostics-${{ matrix.stage }}
+          path: |
+            preflight.log
+            render.log
+            fulltest_*.png
+          retention-days: 2
+          if-no-files-found: ignore
+  assemble:
+    needs: render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: moon-v4-full-scene-*
+          path: clips
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: whatif-moon-charon-voice
+          path: voice
+          run-id: 51609170214
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Assemble exact 90 seconds, original Charon, captions and effects
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-nanum python3-numpy
+          /usr/bin/python3 blender/moon_full_finish_v4.py
+          ffmpeg -v error -i final/moon_90s_cinematic_v4.mp4 -f null -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moon-cinematic-v4-completed
+          path: final/
+          retention-days: 7
+          if-no-files-found: error
