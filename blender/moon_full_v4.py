@@ -163,7 +163,7 @@ def phone(alert=False):
  screen=cube('phone display',(0,0,0),(.211,.004,.397),mat('screen glass',(.058,.08,.11),.23,emit=.8),.008);screen.parent=r;screen.location=(0,-.015,0)
  if alert:
   panel=cube('emergency banner',(0,0,0),(.198,.002,.17),mat('screen paper',(.66,.68,.67),.7,emit=.7),.005);panel.parent=r;panel.location=(0,-.018,.055)
-  for msg,z,size,m in [('긴급재난문자',.104,.022,red),('해안 침수 위험',.060,.016,steel),('안전한 곳으로 대피',.022,.015,steel),('가상 시나리오',-.12,.014,white)]:
+  for msg,z,size,m in [('긴급재난문자',.105,.033,red),('해안 침수 위험',.052,.030,black),('안전한 곳으로 대피',.006,.025,black),('가상 시나리오',-.12,.024,white)]:
    t=flattext('phone text',msg,(0,0,0),size,m);t.parent=r;t.location=(0,-.020,z)
  else:
   t=flattext('camera icon','●  사진 촬영',(0,0,0),.020,white);t.parent=r;t.location=(0,-.020,-.115)
@@ -307,6 +307,10 @@ elif stage==4:
 # 5. Shelter corridor, warm emergency lights and a door looking out into a huge lunar sky.
 elif stage==5:
  sky_dark();shell_room(5.5,14,3.55)
+ for link in list(bg.inputs[0].links):s.world.node_tree.links.remove(link)
+ bg.inputs[0].default_value=(.012,.020,.043,1);bg.inputs[1].default_value=.32
+ cube('exterior landing',(0,17,-.1),(8,14,.2),concrete)
+ for x in [-3,3]:cube('exterior parapet',(x,17,.45),(.23,14,.9),concrete)
  moon.location=(0,3600,380);moon.rotation_euler.x=math.atan2(380,3600)
  D2=Vector(moon.location).length
  anim(moon,'scale',(D2*math.tan(math.asin(1737.4/(50000-6371))),)*3,(D2*math.tan(math.asin(1737.4/(30000-6371))),)*3)
