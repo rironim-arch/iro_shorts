@@ -394,7 +394,7 @@ s.use_nodes=True;nt=s.node_tree;nt.nodes.clear();rl=nt.nodes.new('CompositorNode
 if os.getenv('IRO_FRAME'):
  s.frame_set(int(os.getenv('IRO_FRAME')));s.render.filepath=os.path.abspath('fulltest_%d_%s.png'%(stage,os.getenv('IRO_FRAME')));bpy.ops.render.render(write_still=True)
 else:
- count=DURATION_FRAMES[stage];out='frames_'+str(stage);os.makedirs(out,exist_ok=True)
+ count=int(os.getenv('IRO_TEST_FRAMES',DURATION_FRAMES[stage]));out='frames_'+str(stage);os.makedirs(out,exist_ok=True)
  factor=(count-1)/119
  for act in bpy.data.actions:
   for fc in act.fcurves:
