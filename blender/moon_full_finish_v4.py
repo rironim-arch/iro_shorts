@@ -47,7 +47,7 @@ texture(66.75,76.3,.017,30,800,.6)
 for a in [69.8,71.8,73.3]:texture(a,a+1.8,.019,24,115,.8)
 fx=np.clip(fx,-.12,.12)
 with wave.open('fx.wav','wb') as f:f.setparams((1,2,rate,N,'NONE','not compressed'));f.writeframes(np.int16(fx*32767).tobytes())
-run('ffmpeg','-v','error','-y','-i','voice_90.wav','-i','fx.wav','-filter_complex','[0:a][1:a]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]','-map','[a]','-ar','48000','-ac','1','mix.wav')
+run('ffmpeg','-v','error','-y','-i','voice_90.wav','-i','fx.wav','-filter_complex','[0:a][1:a]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:latency=1[a]','-map','[a]','-ar','48000','-ac','1','mix.wav')
 # Phrase boundaries follow measured pauses of the actual waveform; split long phrasing into two lines.
 captions=[
 (0,2.36,'어느 날, 퇴근길에\n하늘을 올려다본 당신.'),
@@ -84,6 +84,11 @@ captions=[
 (85.30,86.59,'다행히 현실의 달은'),
 (86.87,89.90,'매년 약 삼 점 팔 센티미터씩\n지구에서 멀어지고 있습니다.')
 ]
+import re
+script=Path('voice/script.txt').read_text()
+norm=lambda t:re.sub(r'\s+','',t)
+assert norm(script)==norm(''.join(c[2] for c in captions)), 'Narration and captions mismatch'
+(out/'narration_script.txt').write_text(script)
 def atime(x):
  v=int(round(x*100));return f'{v//360000}:{v//6000%60:02d}:{v//100%60:02d}.{v%100:02d}'
 header="""[Script Info]
