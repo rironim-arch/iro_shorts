@@ -1,0 +1,52 @@
+name: WHAT IF - 24 hours with grandmother - three voices
+on:
+  push:
+    branches: ['whatif-grandma-20261227']
+    paths: ['.github/workflows/whatif-grandma-20261227.yml']
+permissions:
+  contents: read
+jobs:
+  voices:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      SCRIPT_JSON: |-
+        {"N":{"voice":"Charon","style":"한국어 중저음 남성 다큐멘터리, 차분하고 담담한 서술. 슬픔을 절제해 전달.","lines":["어느 날 아침, 돌아가신 할머니에게 전화가 걸려옵니다. 당신에게 허락된 시간은 단 24시간입니다.","할머니는 여전히 당신이 좋아하는 반찬을 기억하고 계십니다.","당신은 평생 제대로 된 여행 한 번 모시고 가지 못했던 할머니와 바다로 향합니다.","어린 시절 당신을 업어주던 할머니의 허리는 굽어 있고, 손에는 깊은 주름이 가득합니다.","새벽 두 시. 오늘만큼은 눈을 감기가 두렵습니다.","이별의 시간이 다가오자, 당신은 결국 참았던 눈물을 터뜨립니다.","할머니는 낡은 지갑에서 만 원짜리 지폐 한 장을 꺼냅니다.","이제 마지막 인사를 해야 합니다.","할머니와 함께했던 스물네 시간이 끝났습니다. 당신의 주머니에는 만 원짜리 지폐 한 장이 남아 있습니다.","앞으로 평생 수많은 돈을 벌겠지만, 그날 받은 만 원만큼은 평생 쓰지 못할 것입니다.","여러분에게 단 스물네 시간이 주어진다면, 누구를 다시 만나고 싶으신가요?"]},"G":{"voice":"Kore","style":"한국의 일흔 후반 할머니 연기. 나이가 느껴지는 부드러운 낮은 여성 목소리, 포근한 정과 웃음, 실제 가족에게 말하듯 자연스럽게.","lines":["우리 강아지, 할미 집에 밥 먹으러 와.","그럼 할미지, 누구겠어?","얼굴이 왜 이렇게 말랐어? 밥은 제대로 먹고 다니냐?","천천히 먹어. 아무도 안 뺏어 먹어.","우리 손주랑 같이 왔는데 안 좋을 게 뭐 있어.","늙은 사람을 뭐 하러 찍어.","됐어. 할미가 하면 돼.","우리 강아지가 언제 이렇게 컸을까.","너 안 자냐? 내일 피곤하게.","그런 거 마음에 담아두지 마. 우리 손주 행복하게 사는 게 할미 소원이야.","자, 받아. 가다가 맛있는 거 사 먹어.","아무리 나이를 먹어도 할미한테는 어린애야.","그래, 우리 강아지. 밥 꼭 챙겨 먹고, 아프지 마."]},"S":{"voice":"Puck","style":"서른 살 한국 남성, 현실적인 자연스러운 대화체, 처음은 놀람과 기쁨, 뒤에는 참는 울음과 절절한 애정.","lines":["할머니? 진짜 할머니야?","나 지금 갈게. 할머니, 어디 가지 마.","할머니가 해준 밥이 너무 먹고 싶었어.","할머니, 바다 보니까 좋아?","우리 사진 찍자. 할머니, 웃어봐.","오래오래 보고 싶어서.","할머니, 손 줘봐. 손톱 깎아줄게.","어릴 때 할머니가 해줬잖아. 이제 내가 해줄게.","자고 일어나면 할머니가 없을까 봐.","할머니, 미안해. 살아 있을 때 자주 찾아가지도 않고, 전화도 귀찮아하고.","그때는 할머니가 평생 내 옆에 있을 줄 알았어.","할머니, 나 이제 돈 벌어. 안 줘도 돼.","할머니, 다음에 태어나도 내 할머니 해줘.","사랑해, 할머니.","할머니?"]}}
+    steps:
+      - name: Generate three approved existing Gemini voices, one request per role
+        run: |
+          python - <<'PY'
+          import os,json,urllib.request,urllib.error,base64,pathlib,wave,concurrent.futures
+          key=os.environ.get("GEMINI_API_KEY")
+          if not key: raise SystemExit("GEMINI_API_KEY missing")
+          roles=json.loads(os.environ["SCRIPT_JSON"])
+          out=pathlib.Path("out");out.mkdir(exist_ok=True)
+          def generate(item):
+              role,info=item
+              script="\n\n".join(info["lines"])
+              style=info["style"]+" Read each paragraph verbatim in Korean. Each paragraph is a separate isolated speech take. Insert a distinctly audible SILENT GAP of 1.8 seconds after EVERY paragraph. Never say the instructions or paragraph numbers. Do not add words, music or effects."
+              payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":style}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":info["voice"]}]}}
+              req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+              try:
+                  with urllib.request.urlopen(req,timeout=150) as resp: result=json.load(resp)
+              except urllib.error.HTTPError as e:
+                  print(role,"HTTP",e.code,"stopped without retry");return False
+              audio=[c for s in result.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+              if not audio: print(role,"No audio");return False
+              raw=base64.b64decode(audio[-1]["data"]);p=out/(role+".wav")
+              if raw.startswith(b"RIFF"):p.write_bytes(raw)
+              else:
+                  with wave.open(str(p),"wb") as w:
+                      w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(raw)
+              with wave.open(str(p),"rb") as w: print(role,info["voice"],"seconds",w.getnframes()/w.getframerate())
+              return True
+          with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool: ok=list(pool.map(generate,roles.items()))
+          (out/"roles.json").write_text(json.dumps(roles,ensure_ascii=False),encoding="utf-8")
+          if not all(ok):print("Partial role audio only; no retry.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whatif-grandma-voices
+          path: out/
+          retention-days: 3
