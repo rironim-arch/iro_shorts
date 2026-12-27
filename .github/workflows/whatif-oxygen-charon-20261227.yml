@@ -1,0 +1,62 @@
+name: WHAT IF - Oxygen doubled scenario - Gemini Charon narration
+on:
+  push:
+    branches: ['whatif-oxygen-20261227']
+    paths: ['.github/workflows/whatif-oxygen-charon-20261227.yml']
+permissions:
+  contents: read
+jobs:
+  tts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      NARRATION: |-
+        어느 날, 지구의 산소 농도가 이십일 퍼센트에서 사십이 퍼센트로 높아집니다. 평소 오 킬로미터만 달려도 숨이 차던 당신. 오늘은 같은 거리를 달리고도 여유가 있습니다.
+        
+        인간의 지구력이 일시적으로 향상됩니다. 마라톤 세계 기록도 단축될 가능성이 생깁니다. 하지만 인간의 체력보다 훨씬 강력해진 것이 있었습니다. 바로 불입니다.
+        
+        작은 불씨에도 물건이 쉽게 타오릅니다. 교통사고로 발생한 화재가 주변 차량으로 빠르게 번지고, 소방서에는 신고가 빗발칩니다.
+        
+        세계 곳곳에서 대형 산불이 발생합니다. 도시는 연기로 뒤덮이고, 사람들은 집을 떠나 대피하기 시작합니다.
+        
+        가스레인지는 전기레인지로 대체되기 시작합니다. 화재보험료는 치솟고, 건축과 제조업의 안전기준이 바뀝니다.
+        
+        농경지 피해로 식량 가격이 상승합니다. 의학계는 과도한 산소에 장기간 노출될 경우 발생할 수 있는 건강 문제를 연구합니다.
+        
+        산소 농도를 조절하는 주거시설이 등장합니다. 평범한 공기조차 새로운 상품이 됩니다.
+        
+        생명을 유지하는 데 반드시 필요한 산소. 하지만 그것이 두 배가 된 세상에서, 인간은 산소가 이십일 퍼센트였던 지구를 그리워하게 될지도 모릅니다.
+    steps:
+      - name: Generate Charon narration (one existing Gemini API request only)
+        run: |
+          python - <<'PY'
+          import os,json,urllib.request,urllib.error,base64,pathlib,wave
+          key=os.environ.get("GEMINI_API_KEY")
+          if not key: raise SystemExit("GEMINI_API_KEY is missing")
+          script=os.environ["NARRATION"].strip()
+          if not script or len(script)>1500: raise SystemExit("Invalid narration size")
+          payload={"model":"gemini-3.8-flash-tts","input":[{"type":"user_input","content":[{"type":"text","text":script,"annotations":[{"type":"speech_metadata","style":"Speak exactly the supplied Korean text, no additions. Natural Korean male cinematic documentary narrator, clear, moderately lively, articulate numbers, restrained tension. Each paragraph is a different scene; leave a clear natural pause after each paragraph of about 0.9 seconds. The ending should sound thoughtful and reflective. Keep a brisk, natural pacing, around 98 seconds total before 1.15x tempo adjustment. No music or effects."}]}]}],"response_format":{"type":"audio"},"generation_config":{"speech_config":[{"voice":"Charon"}]}}
+          req=urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/interactions",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","x-goog-api-key":key})
+          try:
+              with urllib.request.urlopen(req,timeout=150) as resp: result=json.load(resp)
+          except urllib.error.HTTPError as e:
+              raise SystemExit("Gemini HTTP "+str(e.code)+"; stopped without retry or paid fallback")
+          audio=[c for s in result.get("steps",[]) for c in s.get("content",[]) if c.get("type")=="audio" and c.get("data")]
+          if not audio: raise SystemExit("No audio returned; stopped without retry")
+          raw=base64.b64decode(audio[-1]["data"])
+          out=pathlib.Path("out");out.mkdir(exist_ok=True);p=out/"charon_original.wav"
+          if raw.startswith(b"RIFF"):p.write_bytes(raw)
+          else:
+              with wave.open(str(p),"wb") as w:
+                  w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(raw)
+          with wave.open(str(p),"rb") as w:
+              if not w.getnframes():raise SystemExit("Empty audio")
+              print("Duration:",w.getnframes()/w.getframerate())
+          (out/"script.txt").write_text(script,encoding="utf-8")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whatif-oxygen-charon-voice
+          path: out/
+          retention-days: 3
