@@ -9,7 +9,7 @@ permissions:
   actions: read
 concurrency:
   group: chicken-cinematic-v2
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   render:
     runs-on: ubuntu-24.04
@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg fonts-nanum fonts-noto-cjk
+          sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg fonts-nanum fonts-noto-cjk python3-numpy
       - name: Download CC0 HDRI and physical objects
         env:
           GH_TOKEN: ${{ github.token }}
