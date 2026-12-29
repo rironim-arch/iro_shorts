@@ -1,0 +1,53 @@
+name: Chicken cinematic CC0 assets
+on:
+  push:
+    paths:
+      - '.github/workflows/chicken-cinematic-assets.yml'
+permissions:
+  contents: read
+jobs:
+  assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python - <<'PY'
+          import json,urllib.request,pathlib,hashlib,os
+          from concurrent.futures import ThreadPoolExecutor
+          root=pathlib.Path('cinematic_assets');root.mkdir()
+          def read(url):
+            return urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'IRO-Studio CC0 assets'}),timeout=90).read()
+          def api(path):return json.loads(read('https://api.polyhaven.com/'+path))
+          def put(url,p,md5=None):
+            p.parent.mkdir(parents=True,exist_ok=True);b=read(url)
+            if md5:assert hashlib.md5(b).hexdigest()==md5
+            p.write_bytes(b)
+          hd=api('assets?t=hdris')
+          preferred=['kloofendal_48d_partly_cloudy_puresky','studio_small_09','shanghai_bund','rural_asphalt_road','abandoned_bakery']
+          hds=[n for n in preferred if n in hd]
+          models=api('assets?t=models')
+          candidates=['steel_frame_shelves_02','cardboard_box_01','painted_wooden_bench','wooden_table_02','wooden_chair_01','food_can_01','milk_carton','wooden_crate_01','wooden_crate_02','potted_plant_01','kitchen_counter','metal_cage','metal_barrel','plastic_crate','wooden_table_01','egg']
+          selected=[n for n in candidates if n in models]
+          print('HDRI',hds,'MODELS',selected,flush=True)
+          tasks=[]
+          for n in hds[:4]:
+            x=api('files/'+n)['hdri']['2k']['hdr'];tasks.append((x['url'],root/(n+'.hdr'),x.get('md5')))
+          for n in selected:
+            f=api('files/'+n);g=f.get('gltf',{}).get('1k',{}).get('gltf')
+            if not g:continue
+            d=root/'models'/n;tasks.append((g['url'],d/(n+'_1k.gltf'),g.get('md5')))
+            for name,x in g.get('include',{}).items():tasks.append((x['url'],d/name,x.get('md5')))
+          def safe(x):
+            try:put(*x);print('OK',str(x[1]),flush=True)
+            except Exception as e:print('SKIP',str(x[1]),e,flush=True)
+          with ThreadPoolExecutor(6) as pool:list(pool.map(safe,tasks))
+          (root/'credits.txt').write_text('All downloaded assets: Poly Haven CC0, https://polyhaven.com/license\n'+'\n'.join(hds+selected))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chicken-cinematic-cc0-assets
+          path: cinematic_assets/
+          retention-days: 1
