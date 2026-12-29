@@ -20,7 +20,7 @@ try:s.view_settings.look='AgX - Medium High Contrast'
 except:pass
 s.world.use_nodes=True;nt=s.world.node_tree;bg=nt.nodes.get('Background')
 bg.inputs[0].default_value=(.22,.30,.42,1);bg.inputs[1].default_value=.30
-hdri=ASSETS/('kloofendal_48d_partly_cloudy_puresky.hdr' if stage==4 else 'studio_small_09.hdr')
+hdri=ASSETS/('rural_asphalt_road.hdr' if stage==4 else 'studio_small_09.hdr')
 if hdri.exists():
  env=nt.nodes.new('ShaderNodeTexEnvironment');env.image=bpy.data.images.load(str(hdri))
  nt.links.new(env.outputs['Color'],bg.inputs[0]);bg.inputs[1].default_value=.30 if stage!=4 else .65
@@ -394,6 +394,23 @@ def outdoor():
   for z in [.35,.85]:cube('Pasture fence',(side*7,8,z),(.10,16.4,.09),wood,.012)
  cube('Rustic duck shelter',(-3,15,1.48),(6,4.4,2.96),wood,.018);cube('Sheet-metal roof',(-3,15,3.02),(6.6,4.9,.16),steel,.015)
  cube('Shelter entrance',(-3,12.77,.91),(1.22,.05,1.82),black,.006)
+ for x in [-3.67,-2.33]:cube('Shelter door jamb',(x,12.70,1.03),(.11,.15,2.06),wooddark,.013)
+ for x in [-5.15,-4.45,-1.55,-.85]:
+  cube('Clad plank seam',(x,12.766,1.48),(.022,.018,2.96),wooddark,0)
+  cube('Shelter window',(x,12.73,2.06),(.45,.07,.63),glass,.012)
+ for k in range(26):cube('Corrugated roof ridge',(-6.13+k*.25,15,3.13),(.042,4.92,.035),steel,.007)
+ # Reeds and irregular grassy shoreline, physically modeled objects rather than solid blocks.
+ rng=random.Random(8212);verts=[];faces=[]
+ for k in range(1700):
+  x=rng.uniform(-8,8);y=rng.uniform(-1,15)
+  if -4.45<x<4.45 and .45<y<11.55:continue
+  h=rng.uniform(.08,.30);ang=rng.random()*2*pi;w=rng.uniform(.008,.021);q=len(verts)
+  verts.extend([(x-w*cos(ang),y-w*sin(ang),.01),(x+w*cos(ang),y+w*sin(ang),.01),(x+.07*cos(ang),y+.06*sin(ang),h)])
+  faces.append((q,q+1,q+2))
+ gm=mat('Field blades',(.11,.24,.052),.83,0,.12,65,variation=.3);mesh('Individual meadow blades',verts,faces,gm)
+ # Small dock, kay-like natural farm walkway.
+ for k in range(11):cube('Weathered landing plank',(-4.65,1.0+k*.18,.08),(1.15,.17,.08),wood,.01)
+ for yy in [1.0,2.8]:cube('Moored timber post',(-5.15,yy,.34),(.12,.12,.69),wooddark,.014)
  table((-3.65,1.7,0),1.45,.86,.81);carton((-3.92,1.7,.865),True,eggwhite,1.20);carton((-3.31,1.7,.865),True,brown,.74)
  lamp('SUN',(-6,-8,7),2.10,(1,.86,.64),1,(0,4,0));lamp('AREA',(4,0,5),420,(.46,.69,1),5,(0,5,0))
 def factory(industry=False):
@@ -458,7 +475,7 @@ elif stage==1:carton_shelf_scene()
 elif stage==2:restaurant()
 elif stage==4:
  outdoor()
- for j in range(9):getbird('duck',(-2.1+j%3*.70,1.6+j//3*1.1,0),pi*.21,.97,.5,j*.4,assets)
+ for j in range(9):getbird('duck',(-2.1+j%3*.70,1.6+j//3*1.1,-.147),pi*.21,.97,.65,j*.4,assets)
 elif stage in [5,6]:factory(stage==6)
 else:kitchen()
 for a in assets.values():hide_asset(a)
