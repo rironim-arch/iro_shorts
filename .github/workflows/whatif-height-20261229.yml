@@ -1,0 +1,46 @@
+name: WHAT IF - height reversal narration
+on:
+  push:
+    paths:
+      - '.github/workflows/whatif-height-20261229.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Use existing Charon TTS integration
+        run: |
+          python -m pip install --disable-pip-version-check "google-genai>=1,<3"
+          python - <<'PY'
+          import os, json, wave, subprocess
+          from pathlib import Path
+          from gemini_charon_tts import _generate
+          OUT=Path('out_height_whatif');OUT.mkdir(exist_ok=True)
+          scenes=json.loads("[{\"stage\":\"첫날\",\"metric\":\"여성 185 cm  ·  남성 172 cm\",\"n\":\"만약 어느 날, 여성의 평균 키가 백팔십오 센티미터, 남성은 백칠십이 센티미터가 된다면? 당신보다 십삼 센티미터 큰 세상이 시작됩니다.\"},{\"stage\":\"첫날\",\"metric\":\"평균 키 차이 13 cm\",\"n\":\"출근길 지하철. 전보다 높은 곳에 있는 손잡이를 잡는 여성들. 거리에서는 여자친구보다 작은 남자친구가 더 익숙한 풍경이 됩니다.\"},{\"stage\":\"1주일 후\",\"metric\":\"의류·가구 규격 변화\",\"n\":\"일주일 뒤, 옷의 소매와 바지 길이가 맞지 않습니다. 신발, 침대, 자동차 좌석까지. 더 큰 여성의 체형을 고려한 제품이 하나둘 등장합니다.\"},{\"stage\":\"1개월 후\",\"metric\":\"연애 기준의 변화\",\"n\":\"한 달 뒤, 소개팅의 풍경도 달라집니다. 키가 큰 남자를 선호하던 기준은 흔들리고, 키 높이 신발을 찾는 남성들도 늘어날 수 있겠죠.\"},{\"stage\":\"1년 후\",\"metric\":\"산업·생활 설계 재정비\",\"n\":\"일 년 뒤, 기업들은 책상과 의자, 작업복과 안전장비의 규격을 다시 설계합니다. 작은 체형부터 큰 체형까지 맞춤형 제품이 중요해집니다.\"},{\"stage\":\"5년 후\",\"metric\":\"스포츠와 문화\",\"n\":\"오 년 뒤, 농구와 배구에서는 키가 큰 여성 선수들이 주목받습니다. 하지만 키가 커진다고 모든 사람의 근력까지 강해지는 것은 아닙니다.\"},{\"stage\":\"10년 후\",\"metric\":\"달라진 사회적 기준\",\"n\":\"십 년 뒤, 광고와 드라마 속 커플의 모습도 자연스럽게 달라집니다. 키가 관계를 결정한다는 생각은 조금씩 낡은 기준이 될지도 모릅니다.\"},{\"stage\":\"10년 후\",\"metric\":\"당신의 선택은?\",\"n\":\"키는 우리를 설명하는 수많은 조건 중 하나일 뿐입니다. 만약 당신보다 이십 센티미터 큰 여성을 만난다면, 여러분은 연애할 수 있겠습니까?\"}]")
+          for i,s in enumerate(scenes):
+           raw=OUT/f'raw_{i:02d}.wav';dst=OUT/f'voice_{i:02d}.wav'
+           _generate(s['n'],raw)
+           subprocess.run(['ffmpeg','-y','-v','error','-i',str(raw),'-af','atempo=1.25','-ar','24000','-ac','1',str(dst)],check=True)
+           with wave.open(str(dst)) as w:s['duration']=w.getnframes()/w.getframerate()
+           print(i,s['duration'],flush=True)
+          (OUT/'manifest.json').write_text(json.dumps(scenes,ensure_ascii=False),encoding='utf-8')
+          
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: whatif-height-charon-voice
+          path: |
+            out_height_whatif/voice_*.wav
+            out_height_whatif/manifest.json
+          retention-days: 1
+          if-no-files-found: warn
