@@ -1,0 +1,46 @@
+name: WHAT IF height narration CTA audit
+on:
+  push:
+    paths:
+      - '.github/workflows/whatif-height-cta-audit.yml'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  transcribe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download original audio only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p voice
+          gh run download 52440251081 --repo "$GITHUB_REPOSITORY" --name whatif-height-charon-voice --dir voice
+          ls -l voice
+      - name: Free local speech recognition with word timestamps
+        run: |
+          pip install -q faster-whisper
+          python -u - <<'PY'
+          import json, pathlib
+          from faster_whisper import WhisperModel
+          model=WhisperModel("small",device="cpu",compute_type="int8",cpu_threads=4)
+          out=[]
+          for p in sorted(pathlib.Path("voice").glob("voice_*.wav")):
+              segments,info=model.transcribe(str(p),language="ko",beam_size=3,word_timestamps=True,condition_on_previous_text=False,vad_filter=False)
+              rows=[{"start":s.start,"end":s.end,"text":s.text,"words":[{"start":w.start,"end":w.end,"word":w.word} for w in (s.words or [])]} for s in segments]
+              result={"file":p.name,"segments":rows}
+              out.append(result)
+              print("ASR",json.dumps(result,ensure_ascii=False),flush=True)
+          pathlib.Path("height_audit.json").write_text(json.dumps(out,ensure_ascii=False,indent=2),encoding="utf-8")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: height-cta-audit
+          path: height_audit.json
+          retention-days: 1
