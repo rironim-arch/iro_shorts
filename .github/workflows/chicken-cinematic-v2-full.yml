@@ -1,0 +1,102 @@
+name: WHAT IF Chicken V2 - Moon cinematic Blender pipeline
+on:
+  push:
+    paths:
+      - '.github/workflows/chicken-cinematic-v2-full.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: chicken-cinematic-v2
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        stage: [0,1,2,3,4,5,6,7]
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      XDG_CACHE_HOME: /tmp/iro-cache
+      IRO_STAGE: ${{ matrix.stage }}
+      IRO_W: "1080"
+      IRO_H: "1920"
+      IRO_SAMPLES: "8"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blender and original open-source rendering dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg fonts-nanum fonts-noto-cjk
+      - name: Download CC0 HDRI and physical objects
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p blender/assets
+          gh run download 52551459744 --repo "$GITHUB_REPOSITORY" --name chicken-cinematic-cc0-assets --dir blender/assets
+      - name: Reference-quality full HD scene preflight
+        run: |
+          IRO_FRAME=65 xvfb-run -a blender -b --factory-startup -t 4 --python-exit-code 1 --python blender/chicken_cinematic_v2.py > preflight.log 2>&1 || (tail -100 preflight.log; exit 1)
+          test -s "blender/preview_${IRO_STAGE}_65.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chicken-v2-preflight-${{ matrix.stage }}
+          path: blender/preview_*.png
+          retention-days: 3
+      - name: Render every animation frame at 1080x1920 24fps
+        run: |
+          set -euo pipefail
+          xvfb-run -a blender -b --factory-startup -t 4 --python-exit-code 1 --python blender/chicken_cinematic_v2.py > render.log 2>&1 || (tail -100 render.log; exit 1)
+          python - <<'PY'
+          import glob,os
+          i=int(os.environ['IRO_STAGE']);n=[288,216,288,288,264,264,216,336][i]
+          assert len(glob.glob(f'blender/frames_{i}/f_*.png'))==n
+          PY
+          mkdir -p clip
+          n=$(printf "%02d" "$IRO_STAGE")
+          ffmpeg -v error -y -framerate 24 -start_number 1 -i "blender/frames_${IRO_STAGE}/f_%04d.png" -c:v libx264 -preset fast -crf 19 -pix_fmt yuv420p "clip/clip_${n}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chicken-v2-scene-${{ matrix.stage }}
+          path: clip/clip_*.mp4
+          retention-days: 3
+  assemble:
+    needs: render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: chicken-v2-scene-*
+          path: blender
+          merge-multiple: true
+      - name: Reuse existing Charon audio only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p blender/voice
+          gh run download 52546899603 --repo "$GITHUB_REPOSITORY" --name whatif-chicken-charon --dir blender/voice
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-nanum fonts-noto-cjk
+          python -m pip install --disable-pip-version-check numpy scipy pillow
+          python blender/chicken_cinematic_finish_v2.py
+      - name: Assemble final 90-second native FHD cinema and validate
+        run: |
+          cd blender
+          printf "file 'clip_%02d.mp4'\n" {0..7} > clips.txt
+          ffmpeg -v error -y -f concat -safe 0 -i clips.txt -i mix.wav -map 0:v -map 1:a -vf "ass=chicken.ass" -c:v libx264 -preset fast -crf 19 -pix_fmt yuv420p -c:a aac -b:a 160k -ar 48000 -movflags +faststart -t 90 chicken_cinematic_v2_90s.mp4
+          ffprobe -v error -show_entries format=duration:stream=width,height,r_frame_rate,nb_frames -of json chicken_cinematic_v2_90s.mp4
+          ffmpeg -v error -y -i chicken_cinematic_v2_90s.mp4 -vf "fps=1/7.5,scale=216:384,tile=6x2" -frames:v 1 review.jpg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chicken-v2-final-90s
+          path: |
+            blender/chicken_cinematic_v2_90s.mp4
+            blender/review.jpg
+          retention-days: 3
