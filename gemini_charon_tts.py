@@ -25,7 +25,7 @@ def _generate(text: str, destination: Path) -> None:
         contents=(
             "Speak ONLY the following Korean YouTube Shorts narration. "
             "Voice: natural, friendly, clear Korean male news-presenter style. "
-            "Keep every word and the final subscription/like reminder. "
+            "Read every word exactly as supplied. Never add a greeting, farewell, subscription or like reminder, or any other text not explicitly present in the supplied narration. "
             "Articulate endings and pause naturally; do not introduce yourself.\n\n"
             + text
         ),
