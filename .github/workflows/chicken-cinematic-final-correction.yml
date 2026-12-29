@@ -1,0 +1,87 @@
+name: WHAT IF Chicken - Final cinematic correction
+on:
+  push:
+    paths:
+      - '.github/workflows/chicken-cinematic-final-correction.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pond:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      IRO_STAGE: "4"
+      IRO_W: "1080"
+      IRO_H: "1920"
+      IRO_SAMPLES: "8"
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg fonts-nanum fonts-noto-cjk python3-numpy
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p blender/assets
+          gh run download 52551459744 --repo "$GITHUB_REPOSITORY" --name chicken-cinematic-cc0-assets --dir blender/assets
+          IRO_FRAME=65 xvfb-run -a blender -b --factory-startup -t 4 --python-exit-code 1 --python blender/chicken_cinematic_v2.py > preflight.log 2>&1 || (tail -100 preflight.log; exit 1)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chicken-v2-refined-pond-preview
+          path: blender/preview_4_65.png
+          retention-days: 3
+      - run: |
+          xvfb-run -a blender -b --factory-startup -t 4 --python-exit-code 1 --python blender/chicken_cinematic_v2.py > render.log 2>&1 || (tail -100 render.log; exit 1)
+          test "$(find blender/frames_4 -name 'f_*.png' | wc -l)" = 264
+          mkdir -p clip
+          ffmpeg -v error -y -framerate 24 -start_number 1 -i blender/frames_4/f_%04d.png -c:v libx264 -preset fast -crf 19 -pix_fmt yuv420p clip/clip_04.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chicken-v2-corrected-pond
+          path: clip/clip_04.mp4
+          retention-days: 3
+  assemble:
+    needs: pond
+    runs-on: ubuntu-24.04
+    timeout-minutes: 145
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run watch 52553059146 --repo "$GITHUB_REPOSITORY" --interval 30 || true
+          for n in 0 1 2 3 5 6 7; do
+            gh run download 52553059146 --repo "$GITHUB_REPOSITORY" --name chicken-v2-scene-$n --dir blender
+          done
+          mkdir -p blender/voice
+          gh run download 52546899603 --repo "$GITHUB_REPOSITORY" --name whatif-chicken-charon --dir blender/voice
+      - uses: actions/download-artifact@v4
+        with:
+          name: chicken-v2-corrected-pond
+          path: blender
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-nanum fonts-noto-cjk
+          python -m pip install --disable-pip-version-check numpy scipy pillow
+          python blender/chicken_cinematic_finish_v2.py
+          cd blender
+          printf "file 'clip_%02d.mp4'\n" {0..7} > clips.txt
+          ffmpeg -v error -y -f concat -safe 0 -i clips.txt -i mix.wav -map 0:v -map 1:a -vf "eq=contrast=1.12:brightness=-0.055:saturation=1.19,colorbalance=bs=.025:gs=.012:rh=.025:gh=.012,vignette=PI/8,ass=chicken.ass" -c:v libx264 -preset fast -crf 19 -pix_fmt yuv420p -c:a aac -b:a 160k -ar 48000 -movflags +faststart -t 90 chicken_cinematic_v2_90s_final.mp4
+          python - <<'PY'
+          import subprocess,json
+          p=json.loads(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration:stream=codec_name,width,height,r_frame_rate,nb_frames','-of','json','chicken_cinematic_v2_90s_final.mp4']))
+          v=p['streams'][0]
+          assert (v['width'],v['height'],v['r_frame_rate'],int(v['nb_frames']))==(1080,1920,'24/1',2160)
+          assert abs(float(p['format']['duration'])-90)<.05
+          print(p)
+          PY
+          ffmpeg -v error -y -i chicken_cinematic_v2_90s_final.mp4 -vf "fps=1/7.5,scale=216:384,tile=6x2" -frames:v 1 review.jpg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chicken-v2-final-graded-90s
+          path: |
+            blender/chicken_cinematic_v2_90s_final.mp4
+            blender/review.jpg
+          retention-days: 3
