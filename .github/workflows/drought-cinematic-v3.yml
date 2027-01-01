@@ -1,0 +1,161 @@
+name: WHAT IF No Rain For 10 Years - scene 4 road and story correction v3
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/drought-cinematic-v3.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: whatif-drought-10yr-v3
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {stage: 4, part: 0, first: 1, last: 104}
+          - {stage: 4, part: 1, first: 105, last: 208}
+          - {stage: 4, part: 2, first: 209, last: 312}
+
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      XDG_CACHE_HOME: /tmp/iro-strength-cache
+      IRO_STAGE: ${{ matrix.stage }}
+      IRO_PART: ${{ matrix.part }}
+      IRO_START: ${{ matrix.first }}
+      IRO_END: ${{ matrix.last }}
+      IRO_W: '1080'
+      IRO_H: '1920'
+      IRO_SAMPLES: '8'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare free public Blender runner
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends blender xvfb xauth libgl1-mesa-dri libegl1 ffmpeg fonts-nanum fonts-noto-cjk
+          blender --version | head -1
+          python -m py_compile blender/drought_cinematic_v3.py blender/drought_finish.py
+      - name: Load CC0 scene-appropriate HDRI (Poly Haven)
+        run: |
+          set -euo pipefail
+          mkdir -p blender/assets
+          if [[ "$IRO_STAGE" != 7 ]]; then
+            curl -fL --retry 2 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/rural_asphalt_road_2k.hdr' -o blender/assets/rural_asphalt_road.hdr
+          else
+            curl -fL --retry 2 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/studio_small_09_2k.hdr' -o blender/assets/studio_small_09.hdr
+          fi
+      - name: Render exact scene material and character preflight
+        run: |
+          set -euo pipefail
+          frame=$(( (IRO_START+IRO_END)/2 ))
+          IRO_FRAME="$frame" IRO_W=540 IRO_H=960 xvfb-run -a blender -b --factory-startup -t 4 --python-exit-code 1 --python blender/drought_cinematic_v3.py > preflight.log 2>&1 || (tail -80 preflight.log; exit 1)
+          test -s "blender/drought_preview_${IRO_STAGE}_${frame}.png"
+          test -s "blender/traffic_validation_${IRO_STAGE}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drought-v3-preflight-${{ matrix.stage }}-${{ matrix.part }}
+          path: |
+            blender/drought_preview_*.png
+            blender/traffic_validation_*.json
+          retention-days: 4
+          if-no-files-found: error
+      - name: Render all actual FHD animation frames in this segment
+        run: |
+          set -euo pipefail
+          xvfb-run -a blender -b --factory-startup -t 4 --python-exit-code 1 --python blender/drought_cinematic_v3.py > render.log 2>&1 || (tail -100 render.log; exit 1)
+          python - <<'PY'
+          import glob,os
+          i=int(os.environ['IRO_STAGE'])
+          count=int(os.environ['IRO_END'])-int(os.environ['IRO_START'])+1
+          assert len(glob.glob(f'blender/drought_frames_{i}/f_*.png'))==count
+          PY
+          mkdir -p clip
+          a=$(printf '%02d' "$IRO_STAGE")
+          b=$(printf '%02d' "$IRO_PART")
+          ffmpeg -v error -y -framerate 24 -start_number "$IRO_START" -i "blender/drought_frames_${IRO_STAGE}/f_%04d.png" -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -r 24 -an -movflags +faststart "clip/scene_${a}_${b}.mp4"
+          ffprobe -v error -show_entries stream=width,height,r_frame_rate,nb_frames -of compact "clip/scene_${a}_${b}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drought-v3-segment-${{ matrix.stage }}-${{ matrix.part }}
+          path: clip/
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: drought-v3-diagnostics-${{ matrix.stage }}-${{ matrix.part }}
+          path: |
+            preflight.log
+            render.log
+          if-no-files-found: ignore
+          retention-days: 3
+  assemble:
+    needs: [render]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: drought-v2-segment-*
+          path: clips
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: 53016652218
+          repository: rironim-arch/iro_shorts
+      - name: Remove old stage 4 footage before replacement
+        run: rm -f clips/scene_04_*.mp4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: drought-v3-segment-*
+          path: clips
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: drought-segment-1-*
+          path: clips
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: 52921738935
+          repository: rironim-arch/iro_shorts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: drought-segment-7-*
+          path: clips
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: 52921738935
+          repository: rironim-arch/iro_shorts
+      - uses: actions/download-artifact@v4
+        with:
+          name: drought-charon-voice
+          path: voice
+          github-token: ${{ github.token }}
+          run-id: 52921738935
+          repository: rironim-arch/iro_shorts
+      - name: Assemble exact 90 seconds, verified narration, subtitles and foley
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-nanum fonts-noto-cjk
+          python -m pip install --disable-pip-version-check numpy
+          python blender/drought_finish.py
+          ffmpeg -v error -i drought_final/whatif_drought_10_years_90s.mp4 -f null -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drought-10yr-90s-v3-final
+          path: |
+            drought_final/whatif_drought_10_years_90s.mp4
+            drought_final/whatif_drought_10_years_cover.jpg
+            drought_final/review.jpg
+            drought_final/timing.json
+            drought_final/validation.json
+          retention-days: 7
+          if-no-files-found: error
